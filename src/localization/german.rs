@@ -39,6 +39,7 @@ pub const GERMAN: UiText = UiText {
     settings_theme_system: "Windows",
     settings_theme_light: "Hell",
     settings_theme_dark: "Dunkel",
+    settings_accent: "Akzentfarbe",
     settings_language: "Sprache",
     settings_language_system: "Windows-Sprache",
     settings_no_excluded_applications: "Wisp erscheint derzeit in allen Apps.",

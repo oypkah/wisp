@@ -39,6 +39,7 @@ pub const PORTUGUESE: UiText = UiText {
     settings_theme_system: "Windows",
     settings_theme_light: "Claro",
     settings_theme_dark: "Escuro",
+    settings_accent: "Cor de destaque",
     settings_language: "Idioma",
     settings_language_system: "Idioma do Windows",
     settings_no_excluded_applications: "O Wisp aparece em todos os aplicativos.",

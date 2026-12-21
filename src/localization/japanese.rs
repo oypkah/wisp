@@ -39,6 +39,7 @@ pub const JAPANESE: UiText = UiText {
     settings_theme_system: "Windows",
     settings_theme_light: "ライト",
     settings_theme_dark: "ダーク",
+    settings_accent: "アクセント カラー",
     settings_language: "言語",
     settings_language_system: "Windows の言語",
     settings_no_excluded_applications: "現在、すべてのアプリで Wisp が表示されます。",

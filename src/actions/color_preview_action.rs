@@ -72,7 +72,7 @@ impl ColorPreviewAction {
         let blue: u8 = components[2].parse().ok()?;
 
         let swatch_color = RgbaColor::new(red, green, blue, 0xFF);
-        let complementary_representation = format!("#{red:02X}{green:02X}{blue:02X}");
+        let complementary_representation = swatch_color.to_hex_code();
         Some(ParsedColorMatch {
             swatch_color,
             complementary_representation,

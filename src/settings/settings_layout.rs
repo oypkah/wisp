@@ -1,11 +1,11 @@
 //! Places every element of the settings window and maps points to commands.
 
 use crate::actions::action_registry::ActionSummary;
-use crate::constants::theme_palette::GLYPH_APPLICATION;
+use crate::constants::theme_palette::{ACCENT_PRESETS, GLYPH_APPLICATION, RgbaColor};
 use crate::domain::geometry::{LogicalPoint, LogicalRect};
 use crate::localization::ui_language::LanguagePreference;
 use crate::localization::ui_text::UiText;
-use crate::settings::user_settings::{ThemePreference, UserSettings};
+use crate::settings::user_settings::{AccentPreference, ThemePreference, UserSettings};
 
 pub const WINDOW_WIDTH_DIP: f32 = 420.0;
 const OUTER_PADDING_DIP: f32 = 18.0;
@@ -15,6 +15,8 @@ const ROW_HEIGHT_DIP: f32 = 38.0;
 const ROW_PADDING_DIP: f32 = 14.0;
 const SEGMENT_WIDTH_DIP: f32 = 68.0;
 const SEGMENT_HEIGHT_DIP: f32 = 26.0;
+const SWATCH_WIDTH_DIP: f32 = 22.0;
+const SWATCH_GROUP_GAP_DIP: f32 = 6.0;
 const DROPDOWN_WIDTH_DIP: f32 = 232.0;
 const DROPDOWN_HEIGHT_DIP: f32 = 28.0;
 const REMOVE_BUTTON_SIZE_DIP: f32 = 26.0;
@@ -26,6 +28,8 @@ pub enum SettingsCommand {
     ToggleStartup,
     ChooseLanguage,
     SelectTheme(ThemePreference),
+    SelectAccent(AccentPreference),
+    ChooseCustomAccent,
     ToggleAction(&'static str),
     RemoveApplication(usize),
     AddApplication,
@@ -41,6 +45,8 @@ pub enum ElementVisual {
     Toggle { is_on: bool },
     Dropdown(String),
     Segment { text: &'static str, is_selected: bool },
+    /// Without a color, it offers to pick one.
+    Swatch { color: Option<RgbaColor>, is_selected: bool },
     RemoveButton,
     AddButton(&'static str),
 }
@@ -67,7 +73,7 @@ impl SettingsLayout {
     ) -> Self {
         let mut builder = LayoutBuilder::new(text);
 
-        builder.begin_section(text.settings_section_general, 3);
+        builder.begin_section(text.settings_section_general, 4);
         builder.add_toggle_row(
             None,
             text.settings_start_with_windows,
@@ -76,6 +82,7 @@ impl SettingsLayout {
         );
         builder.add_language_row(settings.language);
         builder.add_theme_row(settings.theme);
+        builder.add_accent_row(settings.accent);
 
         builder.begin_section(text.settings_section_buttons, actions.len());
         for action in actions {
@@ -249,6 +256,57 @@ impl LayoutBuilder {
         }
     }
 
+    fn add_accent_row(&mut self, selected: AccentPreference) {
+        let row = self.next_row();
+        self.add_label(row, None, self.text.settings_accent);
+
+        let presets = ACCENT_PRESETS.map(AccentPreference::Fixed);
+        let custom_color = match selected {
+            AccentPreference::Fixed(color) if !presets.contains(&selected) => Some(color),
+            _ => None,
+        };
+        let swatch_count = presets.len() + 1;
+        let first_swatch_x =
+            row.right() - ROW_PADDING_DIP - SWATCH_WIDTH_DIP * swatch_count as f32;
+        let segment_bounds = LogicalRect::new(
+            first_swatch_x - SWATCH_GROUP_GAP_DIP - SEGMENT_WIDTH_DIP,
+            row.y + (row.height - SEGMENT_HEIGHT_DIP) * 0.5,
+            SEGMENT_WIDTH_DIP,
+            SEGMENT_HEIGHT_DIP,
+        );
+        let segment = ElementVisual::Segment {
+            text: self.text.settings_theme_system,
+            is_selected: selected == AccentPreference::System,
+        };
+        let follow_windows = SettingsCommand::SelectAccent(AccentPreference::System);
+        self.add(segment_bounds, segment, Some(follow_windows));
+
+        let preset_swatches = ACCENT_PRESETS.map(|color| {
+            let preference = AccentPreference::Fixed(color);
+            let visual = ElementVisual::Swatch {
+                color: Some(color),
+                is_selected: preference == selected,
+            };
+            (visual, SettingsCommand::SelectAccent(preference))
+        });
+        let custom_swatch = ElementVisual::Swatch {
+            color: custom_color,
+            is_selected: custom_color.is_some(),
+        };
+        let swatches = preset_swatches
+            .into_iter()
+            .chain([(custom_swatch, SettingsCommand::ChooseCustomAccent)]);
+        for (index, (visual, command)) in swatches.enumerate() {
+            let bounds = LogicalRect::new(
+                first_swatch_x + SWATCH_WIDTH_DIP * index as f32,
+                segment_bounds.y,
+                SWATCH_WIDTH_DIP,
+                SEGMENT_HEIGHT_DIP,
+            );
+            self.add(bounds, visual, Some(command));
+        }
+    }
+
     fn add_application_row(&mut self, index: usize, name: &str) {
         let row = self.next_row();
         self.add_label(row, Some(GLYPH_APPLICATION), name);
@@ -320,11 +378,47 @@ mod tests {
             SettingsCommand::ToggleStartup,
             SettingsCommand::ChooseLanguage,
             SettingsCommand::SelectTheme(ThemePreference::Dark),
+            SettingsCommand::SelectAccent(AccentPreference::System),
+            SettingsCommand::SelectAccent(AccentPreference::Fixed(ACCENT_PRESETS[0])),
+            SettingsCommand::ChooseCustomAccent,
             SettingsCommand::ToggleAction("copy_text"),
             SettingsCommand::RemoveApplication(1),
             SettingsCommand::AddApplication,
         ] {
             assert_eq!(command_at_center_of(&layout, command), Some(command));
+        }
+    }
+
+    #[test]
+    fn exactly_one_accent_choice_is_selected() {
+        let custom = RgbaColor::new(0x12, 0x34, 0x56, 0xFF);
+        for accent in [
+            AccentPreference::System,
+            AccentPreference::Fixed(ACCENT_PRESETS[1]),
+            AccentPreference::Fixed(custom),
+        ] {
+            let mut settings = UserSettings::default();
+            settings.accent = accent;
+            let layout = SettingsLayout::build(&settings, &ACTIONS, false, &ENGLISH);
+            let selected: Vec<Option<SettingsCommand>> = layout
+                .elements
+                .iter()
+                .filter(|element| match element.visual {
+                    ElementVisual::Swatch { is_selected, .. } => is_selected,
+                    ElementVisual::Segment { is_selected, .. } => {
+                        is_selected
+                            && matches!(element.command, Some(SettingsCommand::SelectAccent(_)))
+                    }
+                    _ => false,
+                })
+                .map(|element| element.command)
+                .collect();
+            let expected = if accent == AccentPreference::Fixed(custom) {
+                SettingsCommand::ChooseCustomAccent
+            } else {
+                SettingsCommand::SelectAccent(accent)
+            };
+            assert_eq!(selected, [Some(expected)]);
         }
     }
 

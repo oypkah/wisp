@@ -39,6 +39,7 @@ pub const POLISH: UiText = UiText {
     settings_theme_system: "Windows",
     settings_theme_light: "Jasny",
     settings_theme_dark: "Ciemny",
+    settings_accent: "Kolor akcentu",
     settings_language: "Język",
     settings_language_system: "Język systemu",
     settings_no_excluded_applications: "Wisp pojawia się teraz we wszystkich aplikacjach.",

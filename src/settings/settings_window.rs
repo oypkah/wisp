@@ -4,7 +4,7 @@ use std::cell::RefCell;
 use std::path::Path;
 use std::rc::Rc;
 
-use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, POINT, RECT, WPARAM};
+use windows::Win32::Foundation::{COLORREF, HWND, LPARAM, LRESULT, POINT, RECT, WPARAM};
 use windows::Win32::Graphics::Direct2D::Common::{
     D2D_SIZE_U, D2D1_ALPHA_MODE_IGNORE, D2D1_PIXEL_FORMAT,
 };
@@ -17,7 +17,8 @@ use windows::Win32::Graphics::Gdi::{ClientToScreen, InvalidateRect, ValidateRect
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::UI::Controls::WM_MOUSELEAVE;
 use windows::Win32::UI::Controls::Dialogs::{
-    GetOpenFileNameW, OFN_FILEMUSTEXIST, OFN_NOCHANGEDIR, OPENFILENAMEW,
+    CC_FULLOPEN, CC_RGBINIT, CHOOSECOLORW, ChooseColorW, GetOpenFileNameW, OFN_FILEMUSTEXIST,
+    OFN_NOCHANGEDIR, OPENFILENAMEW,
 };
 use windows::Win32::UI::HiDpi::{AdjustWindowRectExForDpi, GetDpiForWindow};
 use windows::Win32::UI::Input::KeyboardAndMouse::{
@@ -37,7 +38,9 @@ use windows::core::{BOOL, HSTRING, PCWSTR, PWSTR, Result};
 
 use crate::actions::action_registry::ActionRegistry;
 use crate::constants::layout_metrics::STANDARD_WINDOWS_DPI;
-use crate::constants::theme_palette::{GLYPH_ADD, GLYPH_CHEVRON_DOWN, GLYPH_REMOVE, ThemeColors};
+use crate::constants::theme_palette::{
+    GLYPH_ADD, GLYPH_CHEVRON_DOWN, GLYPH_REMOVE, RgbaColor, ThemeColors,
+};
 use crate::constants::window_identifiers::{SETTINGS_WINDOW_CLASS_NAME, WM_APP_LANGUAGE_CHANGED};
 use crate::domain::geometry::{DpiScale, LogicalPoint, LogicalRect, PhysicalPoint};
 use crate::localization::ui_language::{LanguagePreference, UiLanguage};
@@ -47,7 +50,9 @@ use crate::platform::application_icon::load_application_icon;
 use crate::platform::display_environment::query_monitor_at_point;
 use crate::platform::popup_menu::{MenuEntry, show_popup_menu};
 use crate::platform::startup_registration::{set_starts_with_windows, starts_with_windows};
-use crate::platform::system_theme::{is_dark_theme_active, resolve_theme_colors};
+use crate::platform::system_theme::{
+    accent_shade_for_theme, is_dark_theme_active, resolve_theme_colors,
+};
 use crate::platform::user_locale::resolve_ui_text;
 use crate::rendering::direct2d_canvas::{Direct2dCanvas, TextAlignment};
 use crate::rendering::graphics_device::DrawingFactories;
@@ -55,6 +60,7 @@ use crate::settings::settings_layout::{
     ElementVisual, SettingsCommand, SettingsElement, SettingsLayout, WINDOW_WIDTH_DIP,
 };
 use crate::settings::settings_store::SettingsStore;
+use crate::settings::user_settings::AccentPreference;
 
 const TITLE_FONT_SIZE_DIP: f32 = 12.5;
 const LABEL_FONT_SIZE_DIP: f32 = 13.5;
@@ -67,6 +73,11 @@ const TOGGLE_WIDTH_DIP: f32 = 38.0;
 const TOGGLE_HEIGHT_DIP: f32 = 20.0;
 const TOGGLE_KNOB_INSET_DIP: f32 = 4.0;
 const ROW_PADDING_DIP: f32 = 14.0;
+const SWATCH_DIAMETER_DIP: f32 = 14.0;
+const SWATCH_RING_DIAMETER_DIP: f32 = 20.0;
+const SWATCH_RING_WIDTH_DIP: f32 = 1.5;
+const CUSTOM_COLOR_SLOT_COUNT: usize = 16;
+const EMPTY_COLOR_SLOT: COLORREF = COLORREF(0x00FF_FFFF);
 const FOCUS_STROKE_WIDTH_DIP: f32 = 2.0;
 const SCREEN_MARGIN_PX: i32 = 60;
 const WHEEL_STEP_DIP: f32 = 57.0;
@@ -251,6 +262,11 @@ impl SettingsWindow {
         }
     }
 
+    fn theme_colors(&self) -> ThemeColors {
+        let settings = self.store.current();
+        resolve_theme_colors(settings.theme, settings.accent)
+    }
+
     fn ui_text(&self) -> &'static UiText {
         resolve_ui_text(self.store.current().language)
     }
@@ -348,6 +364,15 @@ impl SettingsWindow {
                 self.store.update(|settings| settings.theme = theme);
                 self.apply_title_bar_theme();
             }
+            SettingsCommand::SelectAccent(accent) => {
+                self.store.update(|settings| settings.accent = accent);
+            }
+            SettingsCommand::ChooseCustomAccent => {
+                if let Some(color) = self.choose_custom_accent() {
+                    let accent = AccentPreference::Fixed(color);
+                    self.store.update(|settings| settings.accent = accent);
+                }
+            }
             SettingsCommand::ToggleAction(identifier) => {
                 self.store.update(|settings| settings.toggle_action(identifier));
             }
@@ -393,6 +418,25 @@ impl SettingsWindow {
             let _ = ClientToScreen(self.window, &mut position);
         }
         PhysicalPoint::new(position.x, position.y)
+    }
+
+    /// Opens the Windows color dialog, starting from the color in use.
+    fn choose_custom_accent(&self) -> Option<RgbaColor> {
+        let mut custom_slots = [EMPTY_COLOR_SLOT; CUSTOM_COLOR_SLOT_COUNT];
+        let mut dialog = CHOOSECOLORW {
+            lStructSize: size_of::<CHOOSECOLORW>() as u32,
+            hwndOwner: self.window,
+            rgbResult: to_color_reference(match self.store.current().accent {
+                AccentPreference::Fixed(color) => color,
+                AccentPreference::System => self.theme_colors().accent,
+            }),
+            lpCustColors: custom_slots.as_mut_ptr(),
+            Flags: CC_RGBINIT | CC_FULLOPEN,
+            ..Default::default()
+        };
+        unsafe { ChooseColorW(&mut dialog) }
+            .as_bool()
+            .then(|| from_color_reference(dialog.rgbResult))
     }
 
     fn choose_application(&self, button_bounds: LogicalRect) -> Option<String> {
@@ -554,7 +598,7 @@ impl SettingsWindow {
         };
         unsafe { render_target.Resize(&size)? };
 
-        let colors = resolve_theme_colors(self.store.current().theme);
+        let colors = self.theme_colors();
         Direct2dCanvas::draw_onto_window(
             &render_target,
             &self.factories,
@@ -564,7 +608,7 @@ impl SettingsWindow {
             |canvas| {
                 for (index, element) in self.layout.elements.iter().enumerate() {
                     let is_hovered = self.hovered_index == Some(index);
-                    draw_element(canvas, element, is_hovered, colors);
+                    draw_element(canvas, element, is_hovered, &colors);
                 }
                 if let Some(index) = self.focused_index {
                     canvas.stroke_rounded_rectangle(
@@ -600,6 +644,16 @@ impl SettingsWindow {
                 .CreateHwndRenderTarget(&target_properties, &window_properties)
         }
     }
+}
+
+/// `COLORREF` stores the channels as `0x00BBGGRR`.
+fn to_color_reference(color: RgbaColor) -> COLORREF {
+    COLORREF(u32::from_le_bytes([color.red, color.green, color.blue, 0]))
+}
+
+fn from_color_reference(reference: COLORREF) -> RgbaColor {
+    let [red, green, blue, _] = reference.0.to_le_bytes();
+    RgbaColor::new(red, green, blue, 0xFF)
 }
 
 fn build_layout(store: &SettingsStore, action_registry: &ActionRegistry) -> SettingsLayout {
@@ -690,6 +744,9 @@ fn draw_element(
                 TextAlignment::Center,
             );
         }
+        ElementVisual::Swatch { color, is_selected } => {
+            draw_swatch(canvas, bounds, *color, *is_selected || is_hovered, colors);
+        }
         ElementVisual::RemoveButton => {
             if is_hovered {
                 let color = colors.hover_background;
@@ -721,6 +778,37 @@ fn draw_element(
             );
         }
     }
+}
+
+fn draw_swatch(
+    canvas: &Direct2dCanvas<'_>,
+    bounds: LogicalRect,
+    color: Option<RgbaColor>,
+    has_ring: bool,
+    colors: &ThemeColors,
+) {
+    if let Some(color) = color {
+        // Shown the way it will look in this theme.
+        let shade = accent_shade_for_theme(color, colors);
+        let circle = centered_square(bounds, SWATCH_DIAMETER_DIP);
+        canvas.fill_rounded_rectangle(circle, SWATCH_DIAMETER_DIP * 0.5, shade);
+    } else {
+        canvas.draw_centered_icon(GLYPH_ADD, bounds, CHEVRON_FONT_SIZE_DIP, colors.primary_text);
+    }
+    if has_ring {
+        let ring = centered_square(bounds, SWATCH_RING_DIAMETER_DIP);
+        let radius = SWATCH_RING_DIAMETER_DIP * 0.5;
+        canvas.stroke_rounded_rectangle(ring, radius, SWATCH_RING_WIDTH_DIP, colors.primary_text);
+    }
+}
+
+fn centered_square(bounds: LogicalRect, size: f32) -> LogicalRect {
+    LogicalRect::new(
+        bounds.x + (bounds.width - size) * 0.5,
+        bounds.y + (bounds.height - size) * 0.5,
+        size,
+        size,
+    )
 }
 
 fn toggle_track_bounds(row: LogicalRect) -> LogicalRect {
@@ -854,6 +942,13 @@ mod tests {
     use super::*;
     use crate::rendering::direct2d_canvas::measure_single_line_text_width_dip;
     use crate::settings::user_settings::UserSettings;
+
+    #[test]
+    fn color_references_survive_a_round_trip() {
+        let color = RgbaColor::new(0x12, 0x34, 0x56, 0xFF);
+        assert_eq!(to_color_reference(color), COLORREF(0x0056_3412));
+        assert_eq!(from_color_reference(to_color_reference(color)), color);
+    }
 
     fn right_limit(layout: &SettingsLayout, index: usize) -> f32 {
         let element = &layout.elements[index];

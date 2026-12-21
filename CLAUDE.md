@@ -38,7 +38,7 @@ To add a button, implement `SelectionAction` in `src/actions/` and register it i
 
 - `BubbleShape` is the single source for the outline, clickable region, and entrance animation of the pill and its tooltip.
 - `Direct2dCanvas` draws in device-independent pixels onto both the composition surfaces and the settings window. `LogicalRect` and `PhysicalRect` are separate types so that DPI mistakes fail to compile.
-- Colors come from `ThemeColors`, resolved each time a window is drawn.
+- Colors come from `resolve_theme_colors`, called each time a window is drawn. It combines the theme with the accent color, which follows Windows by default, and lightens or darkens the accent until text in that color is readable.
 - Menus and dialogs run their own message loops, so window procedures can be re-entered. The overlay guards against this with `IS_DISPATCHING_MESSAGE`, the settings window with `try_borrow_mut`.
 
 ### Interface languages

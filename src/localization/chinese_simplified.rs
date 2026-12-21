@@ -39,6 +39,7 @@ pub const CHINESE_SIMPLIFIED: UiText = UiText {
     settings_theme_system: "Windows",
     settings_theme_light: "浅色",
     settings_theme_dark: "深色",
+    settings_accent: "强调色",
     settings_language: "语言",
     settings_language_system: "Windows 语言",
     settings_no_excluded_applications: "Wisp 目前在所有应用中显示。",

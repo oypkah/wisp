@@ -5,11 +5,13 @@
 
 use std::collections::BTreeSet;
 
+use crate::constants::theme_palette::RgbaColor;
 use crate::localization::ui_language::{LanguagePreference, UiLanguage};
 
 const KEY_LANGUAGE: &str = "language";
-const LANGUAGE_FOLLOWS_SYSTEM: &str = "system";
+const FOLLOWS_SYSTEM: &str = "system";
 const KEY_THEME: &str = "theme";
+const KEY_ACCENT: &str = "accent";
 const KEY_DISABLED_ACTION: &str = "disabled_action";
 const KEY_EXCLUDED_APPLICATION: &str = "excluded_application";
 
@@ -38,10 +40,19 @@ impl ThemePreference {
     }
 }
 
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum AccentPreference {
+    /// Follow the Windows accent color.
+    #[default]
+    System,
+    Fixed(RgbaColor),
+}
+
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct UserSettings {
     pub language: LanguagePreference,
     pub theme: ThemePreference,
+    pub accent: AccentPreference,
     disabled_actions: BTreeSet<String>,
     excluded_applications: Vec<String>,
 }
@@ -57,6 +68,10 @@ impl UserSettings {
                         .map_or(LanguagePreference::System, LanguagePreference::Fixed);
                 }
                 KEY_THEME => settings.theme = ThemePreference::from_storage_name(value),
+                KEY_ACCENT => {
+                    settings.accent = RgbaColor::from_hex_code(value)
+                        .map_or(AccentPreference::System, AccentPreference::Fixed);
+                }
                 KEY_DISABLED_ACTION => {
                     settings.disabled_actions.insert(value.to_string());
                 }
@@ -69,12 +84,17 @@ impl UserSettings {
 
     pub fn serialize(&self) -> String {
         let language = match self.language {
-            LanguagePreference::System => LANGUAGE_FOLLOWS_SYSTEM,
+            LanguagePreference::System => FOLLOWS_SYSTEM,
             LanguagePreference::Fixed(language) => language.code(),
+        };
+        let accent = match self.accent {
+            AccentPreference::System => FOLLOWS_SYSTEM.to_string(),
+            AccentPreference::Fixed(color) => color.to_hex_code(),
         };
         let mut lines = vec![
             format!("{KEY_LANGUAGE}={language}"),
             format!("{KEY_THEME}={}", self.theme.storage_name()),
+            format!("{KEY_ACCENT}={accent}"),
         ];
         lines.extend(
             self.disabled_actions
@@ -133,6 +153,7 @@ mod tests {
         let mut settings = UserSettings {
             language: LanguagePreference::Fixed(UiLanguage::Turkish),
             theme: ThemePreference::Dark,
+            accent: AccentPreference::Fixed(RgbaColor::new(0x0A, 0xB0, 0xFF, 0xFF)),
             ..UserSettings::default()
         };
         settings.toggle_action("web_search");
@@ -143,7 +164,7 @@ mod tests {
 
     #[test]
     fn unreadable_lines_fall_back_to_defaults() {
-        let settings = UserSettings::parse("garbage\r\nlanguage=xx\r\ntheme=purple\r\nfuture_option=1\r\n");
+        let settings = UserSettings::parse("garbage\r\nlanguage=xx\r\ntheme=purple\r\naccent=#12345\r\nfuture_option=1\r\n");
         assert_eq!(settings, UserSettings::default());
     }
 

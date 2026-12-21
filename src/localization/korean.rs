@@ -39,6 +39,7 @@ pub const KOREAN: UiText = UiText {
     settings_theme_system: "Windows",
     settings_theme_light: "밝게",
     settings_theme_dark: "어둡게",
+    settings_accent: "강조 색",
     settings_language: "언어",
     settings_language_system: "Windows 언어",
     settings_no_excluded_applications: "현재 모든 앱에서 Wisp가 나타납니다.",

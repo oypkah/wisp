@@ -39,6 +39,7 @@ pub const TURKISH: UiText = UiText {
     settings_theme_system: "Windows",
     settings_theme_light: "Açık",
     settings_theme_dark: "Koyu",
+    settings_accent: "Vurgu rengi",
     settings_language: "Dil",
     settings_language_system: "Windows dili",
     settings_no_excluded_applications: "Wisp şu an bütün uygulamalarda açılıyor.",

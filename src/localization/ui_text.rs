@@ -41,6 +41,7 @@ pub struct UiText {
     pub settings_theme_system: &'static str,
     pub settings_theme_light: &'static str,
     pub settings_theme_dark: &'static str,
+    pub settings_accent: &'static str,
     pub settings_language: &'static str,
     pub settings_language_system: &'static str,
     pub settings_no_excluded_applications: &'static str,

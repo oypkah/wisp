@@ -60,7 +60,7 @@ struct ActiveOverlaySession {
     arrow_edge: ArrowEdge,
     bounds: PhysicalRect,
     monitor: MonitorDescriptor,
-    colors: &'static ThemeColors,
+    colors: ThemeColors,
     hovered_slot_index: Option<usize>,
     is_tracking_mouse_leave: bool,
     _dismissal_watcher: OverlayDismissalWatcher,
@@ -168,7 +168,7 @@ impl ApplicationController {
                 .evaluate_for_selection(&selection.context, self.ui_text(), |identifier| {
                     settings.is_action_enabled(identifier)
                 });
-            (evaluated_actions, resolve_theme_colors(settings.theme))
+            (evaluated_actions, resolve_theme_colors(settings.theme, settings.accent))
         };
         if evaluated_actions.is_empty() {
             self.dismiss_overlay();
@@ -276,7 +276,7 @@ impl ApplicationController {
                         + scale.logical_to_physical_length(slot_center_dip),
                     monitor: session.monitor,
                 },
-                session.colors,
+                &session.colors,
             )
             .ok()
     }
@@ -379,7 +379,7 @@ impl ApplicationController {
                     &session.layout,
                     &session.evaluated_actions,
                     session.hovered_slot_index,
-                    session.colors,
+                    &session.colors,
                 );
             },
         );

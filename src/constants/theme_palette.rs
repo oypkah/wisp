@@ -15,6 +15,20 @@ impl RgbaColor {
         Self { red, green, blue, alpha }
     }
 
+    /// `#RRGGBB`, without the alpha channel.
+    pub fn to_hex_code(self) -> String {
+        format!("#{:02X}{:02X}{:02X}", self.red, self.green, self.blue)
+    }
+
+    pub fn from_hex_code(code: &str) -> Option<Self> {
+        let digits = code.strip_prefix('#')?;
+        if digits.len() != 6 || !digits.bytes().all(|byte| byte.is_ascii_hexdigit()) {
+            return None;
+        }
+        let channel = |start: usize| u8::from_str_radix(&digits[start..start + 2], 16).ok();
+        Some(Self::new(channel(0)?, channel(2)?, channel(4)?, 0xFF))
+    }
+
     pub fn normalized_channels(self) -> (f32, f32, f32, f32) {
         (
             f32::from(self.red) / 255.0,
@@ -34,6 +48,8 @@ pub struct ThemeColors {
     pub separator: RgbaColor,
     pub primary_text: RgbaColor,
     pub secondary_text: RgbaColor,
+    /// Replaced by the chosen accent. The value below is used only when Windows
+    /// does not report its own.
     pub accent: RgbaColor,
     pub swatch_border: RgbaColor,
     pub window_background: RgbaColor,
@@ -54,7 +70,7 @@ pub const DARK_THEME: ThemeColors = ThemeColors {
     window_background: RgbaColor::new(0x1F, 0x20, 0x24, 0xFF),
     card_background: RgbaColor::new(0x2A, 0x2B, 0x30, 0xFF),
     toggle_off: RgbaColor::new(0x6B, 0x6D, 0x76, 0xFF),
-    text_on_accent: RgbaColor::new(0x10, 0x2A, 0x2C, 0xFF),
+    text_on_accent: DARK_TEXT_ON_ACCENT,
 };
 
 pub const LIGHT_THEME: ThemeColors = ThemeColors {
@@ -69,8 +85,25 @@ pub const LIGHT_THEME: ThemeColors = ThemeColors {
     window_background: RgbaColor::new(0xF3, 0xF3, 0xF5, 0xFF),
     card_background: RgbaColor::new(0xFF, 0xFF, 0xFF, 0xFF),
     toggle_off: RgbaColor::new(0x8A, 0x8C, 0x94, 0xFF),
-    text_on_accent: RgbaColor::new(0xFF, 0xFF, 0xFF, 0xFF),
+    text_on_accent: LIGHT_TEXT_ON_ACCENT,
 };
+
+/// Text on top of the accent color, whichever is easier to read.
+pub const DARK_TEXT_ON_ACCENT: RgbaColor = RgbaColor::new(0x14, 0x15, 0x18, 0xFF);
+pub const LIGHT_TEXT_ON_ACCENT: RgbaColor = RgbaColor::new(0xFF, 0xFF, 0xFF, 0xFF);
+
+/// Accent colors offered in the settings: the yellow of the application icon,
+/// teal, blue, purple, pink, orange, green.
+pub const ACCENT_PRESETS: [RgbaColor; 7] = [
+    RgbaColor::new(0xFF, 0xD1, 0x66, 0xFF),
+    RgbaColor::new(0x5C, 0xE1, 0xE6, 0xFF),
+    RgbaColor::new(0x3B, 0x82, 0xF6, 0xFF),
+    RgbaColor::new(0x9B, 0x6D, 0xF2, 0xFF),
+    RgbaColor::new(0xEC, 0x4F, 0x9A, 0xFF),
+    RgbaColor::new(0xF5, 0x8A, 0x1F, 0xFF),
+    RgbaColor::new(0x2F, 0xB3, 0x6A, 0xFF),
+];
+
 pub const PILL_BORDER_STROKE_WIDTH_DIP: f32 = 1.0;
 
 /// Typography families and sizes.

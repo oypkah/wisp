@@ -39,6 +39,7 @@ pub const FRENCH: UiText = UiText {
     settings_theme_system: "Windows",
     settings_theme_light: "Clair",
     settings_theme_dark: "Sombre",
+    settings_accent: "Couleur d'accent",
     settings_language: "Langue",
     settings_language_system: "Langue de Windows",
     settings_no_excluded_applications: "Wisp s'affiche dans toutes les applications.",

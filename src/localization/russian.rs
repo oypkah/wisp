@@ -39,6 +39,7 @@ pub const RUSSIAN: UiText = UiText {
     settings_theme_system: "Windows",
     settings_theme_light: "Светлая",
     settings_theme_dark: "Тёмная",
+    settings_accent: "Цвет акцента",
     settings_language: "Язык",
     settings_language_system: "Язык Windows",
     settings_no_excluded_applications: "Сейчас Wisp появляется во всех приложениях.",
