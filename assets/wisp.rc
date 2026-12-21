@@ -1,0 +1,4 @@
+// Compile after changing this file, the icon, or the manifest:
+//   rc.exe /nologo /fo assets\wisp.res assets\wisp.rc
+1 ICON "wisp.ico"
+1 24 "wisp.manifest"

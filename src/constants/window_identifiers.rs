@@ -1,0 +1,49 @@
+//! Win32 class names, mutex identifiers, custom window messages, and resource IDs.
+
+use windows::Win32::UI::WindowsAndMessaging::WM_APP;
+use windows::core::{PCWSTR, w};
+
+pub const SINGLE_INSTANCE_MUTEX_NAME: PCWSTR = w!("Local\\WispSingleInstanceMutex");
+pub const OVERLAY_WINDOW_CLASS_NAME: PCWSTR = w!("WispOverlayWindowClass");
+pub const OVERLAY_WINDOW_TITLE: PCWSTR = w!("Wisp");
+pub const SETTINGS_WINDOW_CLASS_NAME: PCWSTR = w!("WispSettingsWindowClass");
+
+/// Posted by the mouse hook when a drag-select or double-click gesture completes.
+pub const WM_APP_SELECTION_GESTURE: u32 = WM_APP + 1;
+/// Posted by the mouse hook when a click or scroll occurs outside the visible pill.
+pub const WM_APP_DISMISS_OVERLAY: u32 = WM_APP + 2;
+/// Posted by the background selection worker when text extraction finishes.
+pub const WM_APP_SELECTION_READY: u32 = WM_APP + 3;
+/// Posted by the system tray icon callback on user interaction.
+pub const WM_APP_TRAY_ICON_EVENT: u32 = WM_APP + 4;
+/// Posted by the settings window after the user picks another interface language.
+pub const WM_APP_LANGUAGE_CHANGED: u32 = WM_APP + 5;
+
+pub const TRAY_ICON_IDENTIFIER: u32 = 1;
+/// Matches the icon number in `assets/wisp.rc`.
+pub const APPLICATION_ICON_RESOURCE_ID: u16 = 1;
+
+/// Broadcast by Explorer to every top-level window whenever the taskbar is recreated.
+pub const TASKBAR_CREATED_MESSAGE_NAME: PCWSTR = w!("TaskbarCreated");
+
+/// Top-level class shared by Chromium and Electron applications. These accept
+/// `Ctrl+Insert` as copy, which unlike `Ctrl+C` cannot interrupt a process
+/// running in an embedded terminal (e.g., the one inside VS Code).
+pub const CHROMIUM_WINDOW_CLASS: &str = "Chrome_WidgetWin_1";
+
+/// Window classes where simulated `Ctrl+C` fallback must never execute
+/// (e.g., terminals where `Ctrl+C` sends `SIGINT`, or desktop/shell surfaces).
+pub const CLIPBOARD_FALLBACK_BLOCKED_WINDOW_CLASSES: &[&str] = &[
+    "CASCADIA_HOSTING_WINDOW_CLASS",
+    "ConsoleWindowClass",
+    "mintty",
+    "VirtualConsoleClass",
+    "PuTTY",
+    "Alacritty",
+    "org.wezfurlong.wezterm",
+    "CabinetWClass",
+    "Progman",
+    "WorkerW",
+    "Shell_TrayWnd",
+    "Shell_SecondaryTrayWnd",
+];

@@ -1,0 +1,48 @@
+//! Russian interface strings.
+
+use windows::core::w;
+
+use crate::localization::ui_text::UiText;
+
+pub const RUSSIAN: UiText = UiText {
+    locale_name: w!("ru-RU"),
+    language_name: "Русский",
+    tray_tooltip_active: "Wisp — Включён",
+    tray_tooltip_paused: "Wisp — Приостановлен",
+    tray_menu_settings: "Настройки",
+    tray_menu_pause: "Приостановить",
+    tray_menu_resume: "Возобновить",
+    tray_menu_quit: "Выход",
+    startup_failure_message: "Не удалось запустить Wisp.",
+    tooltip_cut: "Вырезать",
+    tooltip_copy: "Копировать",
+    tooltip_paste: "Вставить",
+    tooltip_change_case: "Изменить регистр",
+    tooltip_clean_whitespace: "Удалить лишние пробелы",
+    tooltip_web_search: "Искать в Google",
+    tooltip_open_link: "Открыть ссылку в браузере",
+    tooltip_reveal_path: "Показать в папке",
+    tooltip_copy_color: "Копировать код цвета",
+    tooltip_math_replace: "Заменить результатом",
+    tooltip_math_copy: "Копировать результат",
+    label_open_link: "Открыть",
+    label_reveal_path: "Показать",
+    settings_label_math: "Результат вычисления",
+    settings_label_color: "Просмотр цвета",
+    settings_label_open: "Открытие ссылок и путей к файлам",
+    settings_window_title: "Настройки Wisp",
+    settings_section_general: "Общие",
+    settings_section_buttons: "Кнопки на панели",
+    settings_section_excluded: "Приложения, в которых Wisp не появляется",
+    settings_start_with_windows: "Запускать вместе с Windows",
+    settings_theme: "Тема",
+    settings_theme_system: "Windows",
+    settings_theme_light: "Светлая",
+    settings_theme_dark: "Тёмная",
+    settings_language: "Язык",
+    settings_language_system: "Язык Windows",
+    settings_no_excluded_applications: "Сейчас Wisp появляется во всех приложениях.",
+    settings_add_application: "Добавить приложение",
+    settings_browse_application: "Выбрать другое приложение",
+    settings_application_file_filter: "Приложения (*.exe)\0*.exe\0\0",
+};

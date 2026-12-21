@@ -1,0 +1,48 @@
+//! English interface strings.
+
+use windows::core::w;
+
+use crate::localization::ui_text::UiText;
+
+pub const ENGLISH: UiText = UiText {
+    locale_name: w!("en-US"),
+    language_name: "English",
+    tray_tooltip_active: "Wisp — On",
+    tray_tooltip_paused: "Wisp — Paused",
+    tray_menu_settings: "Settings",
+    tray_menu_pause: "Pause",
+    tray_menu_resume: "Resume",
+    tray_menu_quit: "Quit",
+    startup_failure_message: "Wisp could not start.",
+    tooltip_cut: "Cut",
+    tooltip_copy: "Copy",
+    tooltip_paste: "Paste",
+    tooltip_change_case: "Change case",
+    tooltip_clean_whitespace: "Remove extra spaces",
+    tooltip_web_search: "Search Google",
+    tooltip_open_link: "Open link in browser",
+    tooltip_reveal_path: "Show in folder",
+    tooltip_copy_color: "Copy color code",
+    tooltip_math_replace: "Replace with result",
+    tooltip_math_copy: "Copy result",
+    label_open_link: "Open",
+    label_reveal_path: "Show",
+    settings_label_math: "Calculation result",
+    settings_label_color: "Color preview",
+    settings_label_open: "Open links and file paths",
+    settings_window_title: "Wisp settings",
+    settings_section_general: "General",
+    settings_section_buttons: "Buttons on the bar",
+    settings_section_excluded: "Apps where Wisp stays closed",
+    settings_start_with_windows: "Start with Windows",
+    settings_theme: "Theme",
+    settings_theme_system: "Windows",
+    settings_theme_light: "Light",
+    settings_theme_dark: "Dark",
+    settings_language: "Language",
+    settings_language_system: "Windows language",
+    settings_no_excluded_applications: "Wisp currently opens in every app.",
+    settings_add_application: "Add app",
+    settings_browse_application: "Choose another app",
+    settings_application_file_filter: "Apps (*.exe)\0*.exe\0\0",
+};

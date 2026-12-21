@@ -1,0 +1,48 @@
+//! Ukrainian interface strings.
+
+use windows::core::w;
+
+use crate::localization::ui_text::UiText;
+
+pub const UKRAINIAN: UiText = UiText {
+    locale_name: w!("uk-UA"),
+    language_name: "Українська",
+    tray_tooltip_active: "Wisp — Увімкнено",
+    tray_tooltip_paused: "Wisp — Призупинено",
+    tray_menu_settings: "Налаштування",
+    tray_menu_pause: "Призупинити",
+    tray_menu_resume: "Відновити",
+    tray_menu_quit: "Вийти",
+    startup_failure_message: "Не вдалося запустити Wisp.",
+    tooltip_cut: "Вирізати",
+    tooltip_copy: "Копіювати",
+    tooltip_paste: "Вставити",
+    tooltip_change_case: "Змінити регістр",
+    tooltip_clean_whitespace: "Видалити зайві пробіли",
+    tooltip_web_search: "Шукати в Google",
+    tooltip_open_link: "Відкрити посилання в браузері",
+    tooltip_reveal_path: "Показати в папці",
+    tooltip_copy_color: "Копіювати код кольору",
+    tooltip_math_replace: "Замінити результатом",
+    tooltip_math_copy: "Копіювати результат",
+    label_open_link: "Відкрити",
+    label_reveal_path: "Показати",
+    settings_label_math: "Результат обчислення",
+    settings_label_color: "Перегляд кольору",
+    settings_label_open: "Відкриття посилань і шляхів до файлів",
+    settings_window_title: "Налаштування Wisp",
+    settings_section_general: "Загальні",
+    settings_section_buttons: "Кнопки на панелі",
+    settings_section_excluded: "Програми, у яких Wisp не з'являється",
+    settings_start_with_windows: "Запускати разом із Windows",
+    settings_theme: "Тема",
+    settings_theme_system: "Windows",
+    settings_theme_light: "Світла",
+    settings_theme_dark: "Темна",
+    settings_language: "Мова",
+    settings_language_system: "Мова Windows",
+    settings_no_excluded_applications: "Зараз Wisp з'являється в усіх програмах.",
+    settings_add_application: "Додати програму",
+    settings_browse_application: "Вибрати іншу програму",
+    settings_application_file_filter: "Програми (*.exe)\0*.exe\0\0",
+};

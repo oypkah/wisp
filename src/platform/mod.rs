@@ -1,0 +1,15 @@
+//! Windows operating system adapters, RAII handle wrappers, and input hooks.
+
+pub mod application_catalog;
+pub mod application_icon;
+pub mod display_environment;
+pub mod mouse_selection_detector;
+pub mod overlay_dismissal_watcher;
+pub mod overlay_window;
+pub mod popup_menu;
+pub mod shell_launcher;
+pub mod startup_registration;
+pub mod system_clipboard;
+pub mod system_theme;
+pub mod system_tray;
+pub mod user_locale;

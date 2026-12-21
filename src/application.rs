@@ -1,0 +1,465 @@
+//! Thin application controller coordinating platform events, background text
+//! extraction, action evaluation, and dirty-only Direct2D rendering.
+
+use std::rc::Rc;
+
+use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, POINT, WPARAM};
+use windows::Win32::UI::Controls::WM_MOUSELEAVE;
+use windows::Win32::UI::Input::KeyboardAndMouse::{TME_LEAVE, TRACKMOUSEEVENT, TrackMouseEvent};
+use windows::Win32::UI::WindowsAndMessaging::{
+    GetCursorPos, WM_CONTEXTMENU, WM_LBUTTONUP, WM_MOUSEMOVE, WM_RBUTTONUP,
+};
+use windows::core::Result;
+
+use crate::actions::action_registry::{ActionRegistry, EvaluatedActionItem};
+use crate::actions::selection_action::ActionEffect;
+use crate::constants::layout_metrics::{
+    CURSOR_VERTICAL_OFFSET_DIP, MONITOR_EDGE_SAFETY_MARGIN_DIP, PILL_ARROW_HEIGHT_DIP,
+    PILL_CORNER_RADIUS_DIP, TOOLTIP_GAP_DIP, TOOLTIP_HEIGHT_DIP,
+};
+use crate::constants::theme_palette::ThemeColors;
+use crate::constants::window_identifiers::{
+    WM_APP_DISMISS_OVERLAY, WM_APP_LANGUAGE_CHANGED, WM_APP_SELECTION_GESTURE,
+    WM_APP_SELECTION_READY, WM_APP_TRAY_ICON_EVENT,
+};
+use crate::domain::bubble_shape::{ArrowEdge, BubbleShape};
+use crate::domain::geometry::{
+    LogicalPoint, PhysicalPoint, PhysicalRect, PopupPlacementRequest, place_popup,
+};
+use crate::domain::selection_context::SelectionEditability;
+use crate::localization::ui_text::UiText;
+use crate::platform::application_catalog::{executable_names_for_window, is_own_window};
+use crate::platform::display_environment::{
+    MonitorDescriptor, is_fullscreen_application_active, query_monitor_at_point,
+};
+use crate::platform::mouse_selection_detector::MouseSelectionDetector;
+use crate::platform::overlay_dismissal_watcher::OverlayDismissalWatcher;
+use crate::platform::overlay_window::{OverlayWindow, WindowMessageHandler};
+use crate::platform::shell_launcher::{open_file_explorer, open_url};
+use crate::platform::system_clipboard::write_clipboard_unicode_text;
+use crate::platform::system_theme::resolve_theme_colors;
+use crate::platform::system_tray::{SystemTrayIcon, TrayMenuCommand};
+use crate::platform::user_locale::resolve_ui_text;
+use crate::rendering::action_bar_presenter::{ActionBarLayout, ActionBarPresenter};
+use crate::rendering::composition_glass_surface::CompositionGlassSurface;
+use crate::rendering::direct2d_canvas::Direct2dCanvas;
+use crate::rendering::graphics_device::GraphicsDevice;
+use crate::rendering::tooltip_window::{TooltipAnchor, TooltipWindow};
+use crate::selection::selection_reader::SelectionReader;
+use crate::selection::selection_worker::{
+    ExtractedSelection, ExtractionRequest, SelectionEdit, SelectionWorker,
+};
+use crate::settings::settings_store::SettingsStore;
+use crate::settings::settings_window::SettingsWindow;
+
+struct ActiveOverlaySession {
+    selection: ExtractedSelection,
+    evaluated_actions: Vec<EvaluatedActionItem>,
+    layout: ActionBarLayout,
+    shape: BubbleShape,
+    arrow_edge: ArrowEdge,
+    bounds: PhysicalRect,
+    monitor: MonitorDescriptor,
+    colors: &'static ThemeColors,
+    hovered_slot_index: Option<usize>,
+    is_tracking_mouse_leave: bool,
+    _dismissal_watcher: OverlayDismissalWatcher,
+}
+
+impl ActiveOverlaySession {
+    fn slot_index_at(&self, client_x_px: i32, client_y_px: i32) -> Option<usize> {
+        let scale = self.monitor.dpi_scale;
+        self.layout.find_slot_at_point(LogicalPoint::new(
+            scale.physical_to_logical_length(client_x_px),
+            scale.physical_to_logical_length(client_y_px) - self.shape.body_top_dip(),
+        ))
+    }
+}
+
+pub struct ApplicationController {
+    overlay_window_handle: HWND,
+    graphics_device: GraphicsDevice,
+    glass_surface: CompositionGlassSurface,
+    tooltip_window: TooltipWindow,
+    tray_icon: SystemTrayIcon,
+    _mouse_detector: MouseSelectionDetector,
+    action_registry: Rc<ActionRegistry>,
+    selection_worker: SelectionWorker,
+    settings_store: Rc<SettingsStore>,
+    settings_window_handle: Option<HWND>,
+    active_session: Option<ActiveOverlaySession>,
+    is_paused: bool,
+}
+
+impl ApplicationController {
+    pub fn initialize(
+        overlay_window_handle: HWND,
+        selection_reader: Box<dyn SelectionReader>,
+        action_registry: ActionRegistry,
+        settings_store: SettingsStore,
+    ) -> Result<Self> {
+        let graphics_device = GraphicsDevice::initialize()?;
+        let text = resolve_ui_text(settings_store.current().language);
+        graphics_device.factories.set_text_locale(text.locale_name);
+        let glass_surface =
+            CompositionGlassSurface::attach_to_window(&graphics_device, overlay_window_handle)?;
+        let tooltip_window = TooltipWindow::create(&graphics_device)?;
+        let tray_icon = SystemTrayIcon::create(overlay_window_handle, text)?;
+        let mouse_detector = MouseSelectionDetector::install(overlay_window_handle)?;
+
+        Ok(Self {
+            overlay_window_handle,
+            graphics_device,
+            glass_surface,
+            tooltip_window,
+            tray_icon,
+            _mouse_detector: mouse_detector,
+            action_registry: Rc::new(action_registry),
+            selection_worker: SelectionWorker::start(overlay_window_handle, selection_reader),
+            settings_store: Rc::new(settings_store),
+            settings_window_handle: None,
+            active_session: None,
+            is_paused: false,
+        })
+    }
+
+    fn ui_text(&self) -> &'static UiText {
+        resolve_ui_text(self.settings_store.current().language)
+    }
+
+    fn on_selection_gesture_detected(&self) {
+        if self.is_paused || is_fullscreen_application_active(self.overlay_window_handle) {
+            return;
+        }
+
+        let snapshot = MouseSelectionDetector::read_latest_gesture_snapshot();
+        if self.is_window_excluded(HWND(snapshot.source_window_handle as *mut _)) {
+            return;
+        }
+        self.selection_worker.request_extraction(ExtractionRequest {
+            source_window_handle: snapshot.source_window_handle,
+            cursor_point: snapshot.cursor_point,
+        });
+    }
+
+    fn is_window_excluded(&self, window: HWND) -> bool {
+        if is_own_window(window) {
+            return true;
+        }
+        let settings = self.settings_store.current();
+        !settings.excluded_applications().is_empty()
+            && executable_names_for_window(window)
+                .iter()
+                .any(|name| settings.is_application_excluded(name))
+    }
+
+    fn on_selection_extraction_ready(&mut self) {
+        let Some(selection) = self.selection_worker.take_latest_result() else {
+            return;
+        };
+        if self.is_paused || is_fullscreen_application_active(self.overlay_window_handle) {
+            return;
+        }
+
+        let (evaluated_actions, colors) = {
+            let settings = self.settings_store.current();
+            let evaluated_actions = self
+                .action_registry
+                .evaluate_for_selection(&selection.context, self.ui_text(), |identifier| {
+                    settings.is_action_enabled(identifier)
+                });
+            (evaluated_actions, resolve_theme_colors(settings.theme))
+        };
+        if evaluated_actions.is_empty() {
+            self.dismiss_overlay();
+            return;
+        }
+
+        let anchor_point = selection.context.anchor_screen_point();
+        let monitor = query_monitor_at_point(anchor_point);
+        let layout =
+            ActionBarPresenter::compute_layout(&self.graphics_device.factories, &evaluated_actions);
+        let (shape, arrow_edge, bounds) = place_bubble(&layout, anchor_point, monitor);
+
+        // Drops the previous session first, so its hooks are removed before new ones start.
+        self.active_session = None;
+        self.tooltip_window.hide();
+        if self
+            .glass_surface
+            .apply_shape(&self.graphics_device.factories, &shape, monitor.dpi_scale)
+            .and_then(|()| self.glass_surface.set_tint(colors.glass_tint))
+            .is_err()
+        {
+            MouseSelectionDetector::update_overlay_visibility(false, None);
+            OverlayWindow::hide(self.overlay_window_handle);
+            return;
+        }
+
+        self.active_session = Some(ActiveOverlaySession {
+            selection,
+            evaluated_actions,
+            layout,
+            shape,
+            arrow_edge,
+            bounds,
+            monitor,
+            colors,
+            hovered_slot_index: None,
+            is_tracking_mouse_leave: false,
+            _dismissal_watcher: OverlayDismissalWatcher::start(self.overlay_window_handle),
+        });
+
+        self.redraw_active_session();
+        OverlayWindow::show_interactive(
+            self.overlay_window_handle,
+            bounds,
+            &shape,
+            monitor.dpi_scale,
+        );
+        MouseSelectionDetector::update_overlay_visibility(true, Some(bounds));
+        let _ = self.glass_surface.play_entrance_animation();
+    }
+
+    fn on_pointer_moved(&mut self, client_x_px: i32, client_y_px: i32) {
+        let Some(session) = &mut self.active_session else {
+            return;
+        };
+
+        if !session.is_tracking_mouse_leave {
+            let mut track_request = TRACKMOUSEEVENT {
+                cbSize: size_of::<TRACKMOUSEEVENT>() as u32,
+                dwFlags: TME_LEAVE,
+                hwndTrack: self.overlay_window_handle,
+                dwHoverTime: 0,
+            };
+            session.is_tracking_mouse_leave =
+                unsafe { TrackMouseEvent(&mut track_request) }.is_ok();
+        }
+
+        let hovered_slot_index = session.slot_index_at(client_x_px, client_y_px);
+        if hovered_slot_index != session.hovered_slot_index {
+            session.hovered_slot_index = hovered_slot_index;
+            self.on_hover_changed();
+        }
+    }
+
+    fn on_pointer_left_window(&mut self) {
+        if let Some(session) = &mut self.active_session {
+            session.is_tracking_mouse_leave = false;
+            if session.hovered_slot_index.take().is_some() {
+                self.on_hover_changed();
+            }
+        }
+    }
+
+    fn on_hover_changed(&self) {
+        self.redraw_active_session();
+        if self.show_tooltip_for_hovered_button().is_none() {
+            self.tooltip_window.hide();
+        }
+    }
+
+    fn show_tooltip_for_hovered_button(&self) -> Option<()> {
+        let session = self.active_session.as_ref()?;
+        let slot = session.layout.slots.get(session.hovered_slot_index?)?;
+        let action = session.evaluated_actions.get(slot.slot_index)?;
+        let slot_center_dip = slot.bounds_dip.x + slot.bounds_dip.width * 0.5;
+        let scale = session.monitor.dpi_scale;
+        self.tooltip_window
+            .show(
+                &self.graphics_device,
+                action.descriptor.tooltip,
+                &TooltipAnchor {
+                    popup_bounds: session.bounds,
+                    popup_arrow_edge: session.arrow_edge,
+                    center_x_px: session.bounds.left
+                        + scale.logical_to_physical_length(slot_center_dip),
+                    monitor: session.monitor,
+                },
+                session.colors,
+            )
+            .ok()
+    }
+
+    fn on_left_button_released(&mut self, client_x_px: i32, client_y_px: i32) {
+        let Some(registry_index) = self.active_session.as_ref().and_then(|session| {
+            let slot_index = session.slot_index_at(client_x_px, client_y_px)?;
+            Some(session.layout.slots.get(slot_index)?.registry_index)
+        }) else {
+            return;
+        };
+
+        // The bar disappears first, so it never covers what the action opens.
+        if let Some(session) = self.dismiss_overlay() {
+            let effect = self
+                .action_registry
+                .execute_by_registry_index(registry_index, &session.selection.context);
+            self.apply_effect(effect, &session.selection);
+        }
+    }
+
+    fn apply_effect(&self, effect: ActionEffect, selection: &ExtractedSelection) {
+        let edit = match effect {
+            ActionEffect::None => return,
+            ActionEffect::CopyText(text) => {
+                write_clipboard_unicode_text(&text);
+                return;
+            }
+            ActionEffect::OpenUrl(url) => return open_url(&url),
+            ActionEffect::OpenFileExplorer { arguments } => return open_file_explorer(&arguments),
+            ActionEffect::CutSelection => SelectionEdit::Cut,
+            ActionEffect::PasteClipboard => SelectionEdit::Paste,
+            ActionEffect::ReplaceSelection(text) => SelectionEdit::Replace {
+                text,
+                restores_clipboard: selection.context.editability()
+                    == SelectionEditability::Editable,
+            },
+        };
+        self.selection_worker
+            .request_edit(edit, selection.target_window_handle);
+    }
+
+    fn on_tray_interaction(&mut self, event_code: u32) {
+        let command = match event_code {
+            WM_LBUTTONUP => Some(TrayMenuCommand::OpenSettings),
+            WM_RBUTTONUP | WM_CONTEXTMENU => {
+                self.tray_icon.show_context_menu(self.is_paused, self.ui_text())
+            }
+            _ => None,
+        };
+        match command {
+            Some(TrayMenuCommand::OpenSettings) => self.open_settings(),
+            Some(TrayMenuCommand::TogglePause) => {
+                self.is_paused = !self.is_paused;
+                MouseSelectionDetector::set_paused(self.is_paused);
+                self.tray_icon.update_tooltip(self.is_paused, self.ui_text());
+                if self.is_paused {
+                    self.dismiss_overlay();
+                }
+            }
+            Some(TrayMenuCommand::QuitApplication) => {
+                self.dismiss_overlay();
+                OverlayWindow::request_close(self.overlay_window_handle);
+            }
+            None => {}
+        }
+    }
+
+    fn open_settings(&mut self) {
+        let mut cursor = POINT::default();
+        unsafe {
+            let _ = GetCursorPos(&mut cursor);
+        }
+        self.settings_window_handle = SettingsWindow::open(
+            self.settings_window_handle,
+            PhysicalPoint::new(cursor.x, cursor.y),
+            self.graphics_device.factories.clone(),
+            Rc::clone(&self.settings_store),
+            Rc::clone(&self.action_registry),
+            self.overlay_window_handle,
+        )
+        .ok();
+    }
+
+    fn redraw_active_session(&self) {
+        let Some(session) = &self.active_session else {
+            return;
+        };
+
+        let _ = Direct2dCanvas::draw_onto_surface(
+            self.glass_surface.drawing_surface(),
+            &self.graphics_device.factories,
+            session.monitor.dpi_scale,
+            session.shape.body_top_dip(),
+            |canvas| {
+                ActionBarPresenter::render(
+                    canvas,
+                    &session.shape,
+                    &session.layout,
+                    &session.evaluated_actions,
+                    session.hovered_slot_index,
+                    session.colors,
+                );
+            },
+        );
+    }
+
+    fn dismiss_overlay(&mut self) -> Option<ActiveOverlaySession> {
+        let session = self.active_session.take()?;
+        MouseSelectionDetector::update_overlay_visibility(false, None);
+        self.tooltip_window.hide();
+        OverlayWindow::hide(self.overlay_window_handle);
+        Some(session)
+    }
+}
+
+/// Positions the bar near the cursor and aims its arrow at the selection.
+fn place_bubble(
+    layout: &ActionBarLayout,
+    anchor_point: PhysicalPoint,
+    monitor: MonitorDescriptor,
+) -> (BubbleShape, ArrowEdge, PhysicalRect) {
+    let scale = monitor.dpi_scale;
+    let shape = BubbleShape {
+        width_dip: layout.pill_width_dip,
+        body_height_dip: layout.pill_height_dip,
+        corner_radius_dip: PILL_CORNER_RADIUS_DIP,
+        arrow: None,
+    };
+    let (bounds, arrow_edge) = place_popup(&PopupPlacementRequest {
+        anchor_point,
+        popup_width_px: scale.logical_to_physical_length(shape.width_dip),
+        popup_height_px: scale
+            .logical_to_physical_length(shape.body_height_dip + PILL_ARROW_HEIGHT_DIP),
+        anchor_gap_px: scale.logical_to_physical_length(CURSOR_VERTICAL_OFFSET_DIP),
+        edge_margin_px: scale.logical_to_physical_length(MONITOR_EDGE_SAFETY_MARGIN_DIP),
+        tooltip_reserve_px: scale
+            .logical_to_physical_length(TOOLTIP_HEIGHT_DIP + TOOLTIP_GAP_DIP),
+        monitor_work_area: monitor.work_area,
+    });
+    let tip_x_dip = scale.physical_to_logical_length(anchor_point.x - bounds.left);
+    (shape.with_arrow(arrow_edge, tip_x_dip), arrow_edge, bounds)
+}
+
+impl WindowMessageHandler for ApplicationController {
+    fn handle_window_message(
+        &mut self,
+        _window_handle: HWND,
+        message_id: u32,
+        _wparam: WPARAM,
+        lparam: LPARAM,
+    ) -> Option<LRESULT> {
+        match message_id {
+            WM_APP_SELECTION_GESTURE => self.on_selection_gesture_detected(),
+            WM_APP_SELECTION_READY => self.on_selection_extraction_ready(),
+            WM_APP_DISMISS_OVERLAY => {
+                self.dismiss_overlay();
+            }
+            WM_APP_TRAY_ICON_EVENT => self.on_tray_interaction((lparam.0 as u32) & 0xFFFF),
+            WM_APP_LANGUAGE_CHANGED => {
+                self.tray_icon.update_tooltip(self.is_paused, self.ui_text());
+            }
+            WM_MOUSEMOVE => {
+                let (client_x, client_y) = unpack_signed_coordinates(lparam);
+                self.on_pointer_moved(client_x, client_y);
+            }
+            WM_MOUSELEAVE => self.on_pointer_left_window(),
+            WM_LBUTTONUP => {
+                let (client_x, client_y) = unpack_signed_coordinates(lparam);
+                self.on_left_button_released(client_x, client_y);
+            }
+            _ if self.tray_icon.is_taskbar_created_message(message_id) => {
+                self.tray_icon.add_to_taskbar(self.is_paused, self.ui_text());
+            }
+            _ => return None,
+        }
+        Some(LRESULT(0))
+    }
+}
+
+fn unpack_signed_coordinates(lparam: LPARAM) -> (i32, i32) {
+    let packed = lparam.0 as u32;
+    let x = (packed & 0xFFFF) as i16 as i32;
+    let y = ((packed >> 16) & 0xFFFF) as i16 as i32;
+    (x, y)
+}

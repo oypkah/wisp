@@ -1,0 +1,48 @@
+//! Dutch interface strings.
+
+use windows::core::w;
+
+use crate::localization::ui_text::UiText;
+
+pub const DUTCH: UiText = UiText {
+    locale_name: w!("nl-NL"),
+    language_name: "Nederlands",
+    tray_tooltip_active: "Wisp — Actief",
+    tray_tooltip_paused: "Wisp — Gepauzeerd",
+    tray_menu_settings: "Instellingen",
+    tray_menu_pause: "Pauzeren",
+    tray_menu_resume: "Hervatten",
+    tray_menu_quit: "Afsluiten",
+    startup_failure_message: "Wisp kan niet worden gestart.",
+    tooltip_cut: "Knippen",
+    tooltip_copy: "Kopiëren",
+    tooltip_paste: "Plakken",
+    tooltip_change_case: "Hoofdletters wijzigen",
+    tooltip_clean_whitespace: "Extra spaties verwijderen",
+    tooltip_web_search: "Zoeken met Google",
+    tooltip_open_link: "Link openen in browser",
+    tooltip_reveal_path: "Weergeven in map",
+    tooltip_copy_color: "Kleurcode kopiëren",
+    tooltip_math_replace: "Vervangen door resultaat",
+    tooltip_math_copy: "Resultaat kopiëren",
+    label_open_link: "Openen",
+    label_reveal_path: "Tonen",
+    settings_label_math: "Rekenresultaat",
+    settings_label_color: "Kleurvoorbeeld",
+    settings_label_open: "Links en bestandspaden openen",
+    settings_window_title: "Wisp-instellingen",
+    settings_section_general: "Algemeen",
+    settings_section_buttons: "Knoppen op de balk",
+    settings_section_excluded: "Apps waarin Wisp niet verschijnt",
+    settings_start_with_windows: "Starten met Windows",
+    settings_theme: "Thema",
+    settings_theme_system: "Windows",
+    settings_theme_light: "Licht",
+    settings_theme_dark: "Donker",
+    settings_language: "Taal",
+    settings_language_system: "Windows-taal",
+    settings_no_excluded_applications: "Wisp verschijnt nu in alle apps.",
+    settings_add_application: "App toevoegen",
+    settings_browse_application: "Andere app kiezen",
+    settings_application_file_filter: "Apps (*.exe)\0*.exe\0\0",
+};

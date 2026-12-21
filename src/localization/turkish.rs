@@ -1,0 +1,48 @@
+//! Turkish interface strings.
+
+use windows::core::w;
+
+use crate::localization::ui_text::UiText;
+
+pub const TURKISH: UiText = UiText {
+    locale_name: w!("tr-TR"),
+    language_name: "Türkçe",
+    tray_tooltip_active: "Wisp — Açık",
+    tray_tooltip_paused: "Wisp — Duraklatıldı",
+    tray_menu_settings: "Ayarlar",
+    tray_menu_pause: "Duraklat",
+    tray_menu_resume: "Devam et",
+    tray_menu_quit: "Çıkış",
+    startup_failure_message: "Wisp başlatılamadı.",
+    tooltip_cut: "Kes",
+    tooltip_copy: "Kopyala",
+    tooltip_paste: "Yapıştır",
+    tooltip_change_case: "Harfleri değiştir",
+    tooltip_clean_whitespace: "Fazla boşlukları temizle",
+    tooltip_web_search: "Google'da ara",
+    tooltip_open_link: "Linki tarayıcıda aç",
+    tooltip_reveal_path: "Klasöründe göster",
+    tooltip_copy_color: "Renk kodunu kopyala",
+    tooltip_math_replace: "Sonucu metnin yerine yaz",
+    tooltip_math_copy: "Sonucu kopyala",
+    label_open_link: "Aç",
+    label_reveal_path: "Göster",
+    settings_label_math: "Hesaplama sonucu",
+    settings_label_color: "Renk önizleme",
+    settings_label_open: "Link ve dosya yolu açma",
+    settings_window_title: "Wisp ayarları",
+    settings_section_general: "Genel",
+    settings_section_buttons: "Çubuktaki düğmeler",
+    settings_section_excluded: "Wisp'in açılmayacağı uygulamalar",
+    settings_start_with_windows: "Windows ile başlat",
+    settings_theme: "Tema",
+    settings_theme_system: "Windows",
+    settings_theme_light: "Açık",
+    settings_theme_dark: "Koyu",
+    settings_language: "Dil",
+    settings_language_system: "Windows dili",
+    settings_no_excluded_applications: "Wisp şu an bütün uygulamalarda açılıyor.",
+    settings_add_application: "Uygulama ekle",
+    settings_browse_application: "Başka bir uygulama seç",
+    settings_application_file_filter: "Uygulamalar (*.exe)\0*.exe\0\0",
+};

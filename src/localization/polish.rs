@@ -1,0 +1,48 @@
+//! Polish interface strings.
+
+use windows::core::w;
+
+use crate::localization::ui_text::UiText;
+
+pub const POLISH: UiText = UiText {
+    locale_name: w!("pl-PL"),
+    language_name: "Polski",
+    tray_tooltip_active: "Wisp — Aktywny",
+    tray_tooltip_paused: "Wisp — Wstrzymany",
+    tray_menu_settings: "Ustawienia",
+    tray_menu_pause: "Wstrzymaj",
+    tray_menu_resume: "Wznów",
+    tray_menu_quit: "Zakończ",
+    startup_failure_message: "Nie udało się uruchomić programu Wisp.",
+    tooltip_cut: "Wytnij",
+    tooltip_copy: "Kopiuj",
+    tooltip_paste: "Wklej",
+    tooltip_change_case: "Zmień wielkość liter",
+    tooltip_clean_whitespace: "Usuń zbędne spacje",
+    tooltip_web_search: "Szukaj w Google",
+    tooltip_open_link: "Otwórz link w przeglądarce",
+    tooltip_reveal_path: "Pokaż w folderze",
+    tooltip_copy_color: "Kopiuj kod koloru",
+    tooltip_math_replace: "Zastąp wynikiem",
+    tooltip_math_copy: "Kopiuj wynik",
+    label_open_link: "Otwórz",
+    label_reveal_path: "Pokaż",
+    settings_label_math: "Wynik obliczenia",
+    settings_label_color: "Podgląd koloru",
+    settings_label_open: "Otwieranie linków i ścieżek plików",
+    settings_window_title: "Ustawienia Wisp",
+    settings_section_general: "Ogólne",
+    settings_section_buttons: "Przyciski na pasku",
+    settings_section_excluded: "Aplikacje, w których Wisp się nie pojawia",
+    settings_start_with_windows: "Uruchamiaj z systemem Windows",
+    settings_theme: "Motyw",
+    settings_theme_system: "Windows",
+    settings_theme_light: "Jasny",
+    settings_theme_dark: "Ciemny",
+    settings_language: "Język",
+    settings_language_system: "Język systemu",
+    settings_no_excluded_applications: "Wisp pojawia się teraz we wszystkich aplikacjach.",
+    settings_add_application: "Dodaj aplikację",
+    settings_browse_application: "Wybierz inną aplikację",
+    settings_application_file_filter: "Aplikacje (*.exe)\0*.exe\0\0",
+};

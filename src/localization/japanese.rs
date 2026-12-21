@@ -1,0 +1,48 @@
+//! Japanese interface strings.
+
+use windows::core::w;
+
+use crate::localization::ui_text::UiText;
+
+pub const JAPANESE: UiText = UiText {
+    locale_name: w!("ja-JP"),
+    language_name: "日本語",
+    tray_tooltip_active: "Wisp — オン",
+    tray_tooltip_paused: "Wisp — 一時停止中",
+    tray_menu_settings: "設定",
+    tray_menu_pause: "一時停止",
+    tray_menu_resume: "再開",
+    tray_menu_quit: "終了",
+    startup_failure_message: "Wisp を起動できませんでした。",
+    tooltip_cut: "切り取り",
+    tooltip_copy: "コピー",
+    tooltip_paste: "貼り付け",
+    tooltip_change_case: "大文字/小文字を変更",
+    tooltip_clean_whitespace: "余分な空白を削除",
+    tooltip_web_search: "Google で検索",
+    tooltip_open_link: "リンクをブラウザーで開く",
+    tooltip_reveal_path: "フォルダーで表示",
+    tooltip_copy_color: "カラーコードをコピー",
+    tooltip_math_replace: "結果に置き換える",
+    tooltip_math_copy: "結果をコピー",
+    label_open_link: "開く",
+    label_reveal_path: "表示",
+    settings_label_math: "計算結果",
+    settings_label_color: "色のプレビュー",
+    settings_label_open: "リンクとファイルパスを開く",
+    settings_window_title: "Wisp の設定",
+    settings_section_general: "全般",
+    settings_section_buttons: "バーのボタン",
+    settings_section_excluded: "Wisp を表示しないアプリ",
+    settings_start_with_windows: "Windows と同時に起動",
+    settings_theme: "テーマ",
+    settings_theme_system: "Windows",
+    settings_theme_light: "ライト",
+    settings_theme_dark: "ダーク",
+    settings_language: "言語",
+    settings_language_system: "Windows の言語",
+    settings_no_excluded_applications: "現在、すべてのアプリで Wisp が表示されます。",
+    settings_add_application: "アプリを追加",
+    settings_browse_application: "別のアプリを選択",
+    settings_application_file_filter: "アプリ (*.exe)\0*.exe\0\0",
+};

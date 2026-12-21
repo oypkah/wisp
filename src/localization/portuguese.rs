@@ -1,0 +1,48 @@
+//! Brazilian Portuguese interface strings.
+
+use windows::core::w;
+
+use crate::localization::ui_text::UiText;
+
+pub const PORTUGUESE: UiText = UiText {
+    locale_name: w!("pt-BR"),
+    language_name: "Português",
+    tray_tooltip_active: "Wisp — Ativo",
+    tray_tooltip_paused: "Wisp — Pausado",
+    tray_menu_settings: "Configurações",
+    tray_menu_pause: "Pausar",
+    tray_menu_resume: "Retomar",
+    tray_menu_quit: "Sair",
+    startup_failure_message: "Não foi possível iniciar o Wisp.",
+    tooltip_cut: "Recortar",
+    tooltip_copy: "Copiar",
+    tooltip_paste: "Colar",
+    tooltip_change_case: "Alternar maiúsculas e minúsculas",
+    tooltip_clean_whitespace: "Remover espaços extras",
+    tooltip_web_search: "Pesquisar no Google",
+    tooltip_open_link: "Abrir link no navegador",
+    tooltip_reveal_path: "Mostrar na pasta",
+    tooltip_copy_color: "Copiar código da cor",
+    tooltip_math_replace: "Substituir pelo resultado",
+    tooltip_math_copy: "Copiar resultado",
+    label_open_link: "Abrir",
+    label_reveal_path: "Mostrar",
+    settings_label_math: "Resultado do cálculo",
+    settings_label_color: "Prévia da cor",
+    settings_label_open: "Abrir links e caminhos de arquivo",
+    settings_window_title: "Configurações do Wisp",
+    settings_section_general: "Geral",
+    settings_section_buttons: "Botões na barra",
+    settings_section_excluded: "Aplicativos em que o Wisp não aparece",
+    settings_start_with_windows: "Iniciar com o Windows",
+    settings_theme: "Tema",
+    settings_theme_system: "Windows",
+    settings_theme_light: "Claro",
+    settings_theme_dark: "Escuro",
+    settings_language: "Idioma",
+    settings_language_system: "Idioma do Windows",
+    settings_no_excluded_applications: "O Wisp aparece em todos os aplicativos.",
+    settings_add_application: "Adicionar aplicativo",
+    settings_browse_application: "Escolher outro aplicativo",
+    settings_application_file_filter: "Aplicativos (*.exe)\0*.exe\0\0",
+};

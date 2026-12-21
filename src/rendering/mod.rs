@@ -1,0 +1,8 @@
+//! Hardware-accelerated Windows 11 Composition and Direct2D rendering layer.
+
+pub mod action_bar_presenter;
+pub mod bubble_geometry;
+pub mod composition_glass_surface;
+pub mod direct2d_canvas;
+pub mod graphics_device;
+pub mod tooltip_window;

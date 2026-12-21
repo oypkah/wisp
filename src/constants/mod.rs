@@ -1,0 +1,9 @@
+//! Centralized domain, layout, visual, and platform constants.
+//!
+//! No magic numbers or magic strings should appear in business, platform, or
+//! rendering logic outside this module hierarchy.
+
+pub mod action_constants;
+pub mod layout_metrics;
+pub mod theme_palette;
+pub mod window_identifiers;

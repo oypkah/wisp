@@ -1,0 +1,48 @@
+//! Korean interface strings.
+
+use windows::core::w;
+
+use crate::localization::ui_text::UiText;
+
+pub const KOREAN: UiText = UiText {
+    locale_name: w!("ko-KR"),
+    language_name: "한국어",
+    tray_tooltip_active: "Wisp — 켜짐",
+    tray_tooltip_paused: "Wisp — 일시 중지됨",
+    tray_menu_settings: "설정",
+    tray_menu_pause: "일시 중지",
+    tray_menu_resume: "다시 시작",
+    tray_menu_quit: "종료",
+    startup_failure_message: "Wisp를 시작할 수 없습니다.",
+    tooltip_cut: "잘라내기",
+    tooltip_copy: "복사",
+    tooltip_paste: "붙여넣기",
+    tooltip_change_case: "대/소문자 변경",
+    tooltip_clean_whitespace: "불필요한 공백 제거",
+    tooltip_web_search: "Google에서 검색",
+    tooltip_open_link: "브라우저에서 링크 열기",
+    tooltip_reveal_path: "폴더에서 보기",
+    tooltip_copy_color: "색상 코드 복사",
+    tooltip_math_replace: "결과로 바꾸기",
+    tooltip_math_copy: "결과 복사",
+    label_open_link: "열기",
+    label_reveal_path: "보기",
+    settings_label_math: "계산 결과",
+    settings_label_color: "색상 미리 보기",
+    settings_label_open: "링크 및 파일 경로 열기",
+    settings_window_title: "Wisp 설정",
+    settings_section_general: "일반",
+    settings_section_buttons: "막대의 단추",
+    settings_section_excluded: "Wisp가 나타나지 않는 앱",
+    settings_start_with_windows: "Windows 시작 시 실행",
+    settings_theme: "테마",
+    settings_theme_system: "Windows",
+    settings_theme_light: "밝게",
+    settings_theme_dark: "어둡게",
+    settings_language: "언어",
+    settings_language_system: "Windows 언어",
+    settings_no_excluded_applications: "현재 모든 앱에서 Wisp가 나타납니다.",
+    settings_add_application: "앱 추가",
+    settings_browse_application: "다른 앱 선택",
+    settings_application_file_filter: "앱 (*.exe)\0*.exe\0\0",
+};

@@ -1,0 +1,29 @@
+//! Action identifiers, URL templates, shell verbs, and parsing prefixes.
+
+use windows::core::{PCWSTR, w};
+
+pub const ACTION_ID_MATH_EVALUATION: &str = "math_evaluation";
+pub const ACTION_ID_COLOR_PREVIEW: &str = "color_preview";
+pub const ACTION_ID_OPEN_TARGET: &str = "open_target";
+pub const ACTION_ID_COPY_TEXT: &str = "copy_text";
+pub const ACTION_ID_CUT_TEXT: &str = "cut_text";
+pub const ACTION_ID_PASTE_TEXT: &str = "paste_text";
+pub const ACTION_ID_CHANGE_CASE: &str = "change_case";
+pub const ACTION_ID_CLEAN_WHITESPACE: &str = "clean_whitespace";
+pub const ACTION_ID_WEB_SEARCH: &str = "web_search";
+
+pub const SHELL_VERB_OPEN: PCWSTR = w!("open");
+
+pub const SCHEME_HTTP_PREFIX: &str = "http://";
+pub const SCHEME_HTTPS_PREFIX: &str = "https://";
+pub const DOMAIN_WWW_PREFIX: &str = "www.";
+pub const RGB_FUNCTION_PREFIX: &str = "rgb(";
+pub const RGBA_FUNCTION_PREFIX: &str = "rgba(";
+pub const HEX_COLOR_PREFIX: char = '#';
+
+pub const DEFAULT_WEB_SEARCH_URL_PREFIX: &str = "https://www.google.com/search?q=";
+
+pub const FILE_EXPLORER_EXECUTABLE: PCWSTR = w!("explorer.exe");
+pub const FILE_EXPLORER_SELECT_ARGUMENT: &str = "/select,";
+
+pub const MATH_RESULT_LABEL_PREFIX: &str = "= ";

@@ -1,0 +1,170 @@
+//! The preferences themselves and their plain-text form.
+//!
+//! One `key=value` per line. Unknown lines are ignored, so files written by a
+//! newer version still load.
+
+use std::collections::BTreeSet;
+
+use crate::localization::ui_language::{LanguagePreference, UiLanguage};
+
+const KEY_LANGUAGE: &str = "language";
+const LANGUAGE_FOLLOWS_SYSTEM: &str = "system";
+const KEY_THEME: &str = "theme";
+const KEY_DISABLED_ACTION: &str = "disabled_action";
+const KEY_EXCLUDED_APPLICATION: &str = "excluded_application";
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum ThemePreference {
+    #[default]
+    System,
+    Light,
+    Dark,
+}
+
+impl ThemePreference {
+    const fn storage_name(self) -> &'static str {
+        match self {
+            Self::System => "system",
+            Self::Light => "light",
+            Self::Dark => "dark",
+        }
+    }
+
+    fn from_storage_name(name: &str) -> Self {
+        [Self::Light, Self::Dark]
+            .into_iter()
+            .find(|preference| preference.storage_name() == name)
+            .unwrap_or_default()
+    }
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct UserSettings {
+    pub language: LanguagePreference,
+    pub theme: ThemePreference,
+    disabled_actions: BTreeSet<String>,
+    excluded_applications: Vec<String>,
+}
+
+impl UserSettings {
+    pub fn parse(text: &str) -> Self {
+        let mut settings = Self::default();
+        for (key, value) in text.lines().filter_map(|line| line.split_once('=')) {
+            let value = value.trim();
+            match key.trim() {
+                KEY_LANGUAGE => {
+                    settings.language = UiLanguage::from_language_tag(value)
+                        .map_or(LanguagePreference::System, LanguagePreference::Fixed);
+                }
+                KEY_THEME => settings.theme = ThemePreference::from_storage_name(value),
+                KEY_DISABLED_ACTION => {
+                    settings.disabled_actions.insert(value.to_string());
+                }
+                KEY_EXCLUDED_APPLICATION => settings.exclude_application(value),
+                _ => {}
+            }
+        }
+        settings
+    }
+
+    pub fn serialize(&self) -> String {
+        let language = match self.language {
+            LanguagePreference::System => LANGUAGE_FOLLOWS_SYSTEM,
+            LanguagePreference::Fixed(language) => language.code(),
+        };
+        let mut lines = vec![
+            format!("{KEY_LANGUAGE}={language}"),
+            format!("{KEY_THEME}={}", self.theme.storage_name()),
+        ];
+        lines.extend(
+            self.disabled_actions
+                .iter()
+                .map(|identifier| format!("{KEY_DISABLED_ACTION}={identifier}")),
+        );
+        lines.extend(
+            self.excluded_applications
+                .iter()
+                .map(|name| format!("{KEY_EXCLUDED_APPLICATION}={name}")),
+        );
+        lines.join("\n") + "\n"
+    }
+
+    pub fn is_action_enabled(&self, identifier: &str) -> bool {
+        !self.disabled_actions.contains(identifier)
+    }
+
+    pub fn toggle_action(&mut self, identifier: &str) {
+        if !self.disabled_actions.remove(identifier) {
+            self.disabled_actions.insert(identifier.to_string());
+        }
+    }
+
+    /// Executable file names such as `KeePass.exe`.
+    pub fn excluded_applications(&self) -> &[String] {
+        &self.excluded_applications
+    }
+
+    pub fn is_application_excluded(&self, executable_name: &str) -> bool {
+        let wanted = executable_name.to_lowercase();
+        self.excluded_applications
+            .iter()
+            .any(|excluded| excluded.to_lowercase() == wanted)
+    }
+
+    pub fn exclude_application(&mut self, executable_name: &str) {
+        if !executable_name.is_empty() && !self.is_application_excluded(executable_name) {
+            self.excluded_applications.push(executable_name.to_string());
+        }
+    }
+
+    pub fn include_application(&mut self, index: usize) {
+        if index < self.excluded_applications.len() {
+            self.excluded_applications.remove(index);
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn settings_survive_a_round_trip() {
+        let mut settings = UserSettings {
+            language: LanguagePreference::Fixed(UiLanguage::Turkish),
+            theme: ThemePreference::Dark,
+            ..UserSettings::default()
+        };
+        settings.toggle_action("web_search");
+        settings.exclude_application("KeePass.exe");
+        settings.exclude_application("Café=Tool.exe");
+        assert_eq!(UserSettings::parse(&settings.serialize()), settings);
+    }
+
+    #[test]
+    fn unreadable_lines_fall_back_to_defaults() {
+        let settings = UserSettings::parse("garbage\r\nlanguage=xx\r\ntheme=purple\r\nfuture_option=1\r\n");
+        assert_eq!(settings, UserSettings::default());
+    }
+
+    #[test]
+    fn toggling_an_action_twice_turns_it_back_on() {
+        let mut settings = UserSettings::default();
+        settings.toggle_action("copy_text");
+        assert!(!settings.is_action_enabled("copy_text"));
+        settings.toggle_action("copy_text");
+        assert!(settings.is_action_enabled("copy_text"));
+    }
+
+    #[test]
+    fn excluded_applications_ignore_case_and_duplicates() {
+        let mut settings = UserSettings::default();
+        settings.exclude_application("KeePass.exe");
+        settings.exclude_application("keepass.EXE");
+        assert_eq!(settings.excluded_applications().len(), 1);
+        assert!(settings.is_application_excluded("KEEPASS.exe"));
+        settings.include_application(0);
+        assert!(!settings.is_application_excluded("KeePass.exe"));
+        settings.include_application(5);
+    }
+}

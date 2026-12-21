@@ -1,0 +1,48 @@
+//! French interface strings.
+
+use windows::core::w;
+
+use crate::localization::ui_text::UiText;
+
+pub const FRENCH: UiText = UiText {
+    locale_name: w!("fr-FR"),
+    language_name: "Français",
+    tray_tooltip_active: "Wisp — Actif",
+    tray_tooltip_paused: "Wisp — En pause",
+    tray_menu_settings: "Paramètres",
+    tray_menu_pause: "Suspendre",
+    tray_menu_resume: "Reprendre",
+    tray_menu_quit: "Quitter",
+    startup_failure_message: "Impossible de démarrer Wisp.",
+    tooltip_cut: "Couper",
+    tooltip_copy: "Copier",
+    tooltip_paste: "Coller",
+    tooltip_change_case: "Changer la casse",
+    tooltip_clean_whitespace: "Supprimer les espaces superflus",
+    tooltip_web_search: "Rechercher sur Google",
+    tooltip_open_link: "Ouvrir le lien dans le navigateur",
+    tooltip_reveal_path: "Afficher dans le dossier",
+    tooltip_copy_color: "Copier le code couleur",
+    tooltip_math_replace: "Remplacer par le résultat",
+    tooltip_math_copy: "Copier le résultat",
+    label_open_link: "Ouvrir",
+    label_reveal_path: "Afficher",
+    settings_label_math: "Résultat du calcul",
+    settings_label_color: "Aperçu de la couleur",
+    settings_label_open: "Ouvrir les liens et les chemins de fichiers",
+    settings_window_title: "Paramètres de Wisp",
+    settings_section_general: "Général",
+    settings_section_buttons: "Boutons de la barre",
+    settings_section_excluded: "Applications où Wisp ne s'affiche pas",
+    settings_start_with_windows: "Démarrer avec Windows",
+    settings_theme: "Thème",
+    settings_theme_system: "Windows",
+    settings_theme_light: "Clair",
+    settings_theme_dark: "Sombre",
+    settings_language: "Langue",
+    settings_language_system: "Langue de Windows",
+    settings_no_excluded_applications: "Wisp s'affiche dans toutes les applications.",
+    settings_add_application: "Ajouter une application",
+    settings_browse_application: "Choisir une autre application",
+    settings_application_file_filter: "Applications (*.exe)\0*.exe\0\0",
+};

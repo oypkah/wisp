@@ -1,0 +1,206 @@
+//! Opens selected URLs in the browser and reveals selected file paths in
+//! File Explorer. Selected files are never launched.
+
+use std::path::Path;
+
+use crate::actions::selection_action::{ActionDescriptor, ActionEffect, SelectionAction};
+use crate::constants::action_constants::{
+    ACTION_ID_OPEN_TARGET, DOMAIN_WWW_PREFIX, FILE_EXPLORER_SELECT_ARGUMENT, SCHEME_HTTP_PREFIX,
+    SCHEME_HTTPS_PREFIX,
+};
+use crate::constants::theme_palette::GLYPH_OPEN_EXTERNAL;
+use crate::domain::selection_context::SelectionContext;
+use crate::localization::ui_text::UiText;
+use crate::platform::display_environment::is_network_drive;
+
+const NETWORK_PATH_PREFIX: &str = r"\\";
+const CHARACTERS_INVALID_IN_PATHS: &[char] = &['"', '<', '>', '|', '?', '*'];
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+enum DetectedTarget {
+    WebUrl(String),
+    FilesystemPath(String),
+    /// `\\server\share` itself, which has no parent folder to select it in.
+    NetworkShareRoot(String),
+}
+
+pub struct OpenTargetAction;
+
+impl OpenTargetAction {
+    fn classify_target(candidate: &str) -> Option<DetectedTarget> {
+        let stripped = candidate.trim().trim_matches(|ch| matches!(ch, '"' | '\'' | '<' | '>'));
+        if stripped.is_empty() || stripped.contains('\n') || stripped.contains('\r') {
+            return None;
+        }
+
+        let lower = stripped.to_ascii_lowercase();
+        if (lower.starts_with(SCHEME_HTTPS_PREFIX) || lower.starts_with(SCHEME_HTTP_PREFIX))
+            && !stripped.chars().any(char::is_whitespace)
+            && stripped.contains('.')
+        {
+            return Some(DetectedTarget::WebUrl(stripped.to_string()));
+        }
+
+        if lower.starts_with(DOMAIN_WWW_PREFIX)
+            && !stripped.chars().any(char::is_whitespace)
+            && stripped[DOMAIN_WWW_PREFIX.len()..].contains('.')
+        {
+            return Some(DetectedTarget::WebUrl(format!(
+                "{SCHEME_HTTPS_PREFIX}{stripped}"
+            )));
+        }
+
+        Self::classify_filesystem_path(stripped)
+    }
+
+    /// Runs on every selection, so it must never contact another computer:
+    /// probing a network path can hang and sends the user's Windows credentials
+    /// to whichever server the text names. Network paths are recognized by
+    /// shape only and reached when the user clicks.
+    fn classify_filesystem_path(text: &str) -> Option<DetectedTarget> {
+        if text.contains(CHARACTERS_INVALID_IN_PATHS) {
+            return None;
+        }
+        let path = text.replace('/', r"\");
+
+        if let Some(network_location) = path.strip_prefix(NETWORK_PATH_PREFIX) {
+            let mut components = network_location.trim_end_matches('\\').split('\\');
+            let server = components.next().unwrap_or_default();
+            let share = components.next().unwrap_or_default();
+            let is_plausible = !server.is_empty()
+                && server != "."
+                && !server.contains(char::is_whitespace)
+                && !share.trim().is_empty();
+            let has_item_below_share = components.next().is_some();
+            return is_plausible.then_some(if has_item_below_share {
+                DetectedTarget::FilesystemPath(path)
+            } else {
+                DetectedTarget::NetworkShareRoot(path)
+            });
+        }
+
+        let bytes = path.as_bytes();
+        let is_drive_path = bytes.len() >= 3
+            && bytes[0].is_ascii_alphabetic()
+            && bytes[1] == b':'
+            && bytes[2] == b'\\';
+        (is_drive_path && (is_network_drive(bytes[0] as char) || Path::new(&path).exists()))
+            .then_some(DetectedTarget::FilesystemPath(path))
+    }
+
+    fn build_explorer_arguments(target_path: &str, select_in_parent: bool) -> String {
+        // A trailing backslash would escape the closing quote; `C:\` needs its own.
+        let target_path = if target_path.ends_with(r":\") {
+            target_path
+        } else {
+            target_path.trim_end_matches('\\')
+        };
+        if select_in_parent {
+            format!("{FILE_EXPLORER_SELECT_ARGUMENT}\"{target_path}\"")
+        } else {
+            format!("\"{target_path}\"")
+        }
+    }
+
+}
+
+impl SelectionAction for OpenTargetAction {
+    fn identifier(&self) -> &'static str {
+        ACTION_ID_OPEN_TARGET
+    }
+
+    fn settings_label(&self, text: &UiText) -> &'static str {
+        text.settings_label_open
+    }
+
+    fn settings_glyph(&self) -> char {
+        GLYPH_OPEN_EXTERNAL
+    }
+
+    fn is_contextual_highlight(&self) -> bool {
+        true
+    }
+
+    fn evaluate(&self, context: &SelectionContext, text: &UiText) -> Option<ActionDescriptor> {
+        let (label, tooltip) = match Self::classify_target(context.trimmed_text())? {
+            DetectedTarget::WebUrl(_) => (text.label_open_link, text.tooltip_open_link),
+            DetectedTarget::FilesystemPath(_) | DetectedTarget::NetworkShareRoot(_) => {
+                (text.label_reveal_path, text.tooltip_reveal_path)
+            }
+        };
+
+        Some(ActionDescriptor::accented_label(
+            ACTION_ID_OPEN_TARGET,
+            tooltip,
+            GLYPH_OPEN_EXTERNAL,
+            label.to_string(),
+        ))
+    }
+
+    fn execute(&self, context: &SelectionContext) -> ActionEffect {
+        match Self::classify_target(context.trimmed_text()) {
+            Some(DetectedTarget::WebUrl(url)) => ActionEffect::OpenUrl(url),
+            Some(DetectedTarget::FilesystemPath(path)) => ActionEffect::OpenFileExplorer {
+                arguments: Self::build_explorer_arguments(&path, true),
+            },
+            Some(DetectedTarget::NetworkShareRoot(path)) => ActionEffect::OpenFileExplorer {
+                arguments: Self::build_explorer_arguments(&path, false),
+            },
+            None => ActionEffect::None,
+        }
+    }
+}
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn recognizes_https_and_www_urls_and_rejects_plain_words() {
+        assert_eq!(
+            OpenTargetAction::classify_target("https://github.com/rust-lang/rust"),
+            Some(DetectedTarget::WebUrl(
+                "https://github.com/rust-lang/rust".to_string()
+            ))
+        );
+        assert_eq!(
+            OpenTargetAction::classify_target("www.microsoft.com"),
+            Some(DetectedTarget::WebUrl(
+                "https://www.microsoft.com".to_string()
+            ))
+        );
+        assert!(OpenTargetAction::classify_target("just some selected sentence").is_none());
+    }
+
+    #[test]
+    fn network_paths_are_recognized_without_contacting_the_server() {
+        // `.invalid` never resolves, so reaching for it would return `None`.
+        assert_eq!(
+            OpenTargetAction::classify_target(r"\\server.invalid\share\report.docx"),
+            Some(DetectedTarget::FilesystemPath(
+                r"\\server.invalid\share\report.docx".to_string()
+            ))
+        );
+        assert_eq!(
+            OpenTargetAction::classify_target(r"\\server.invalid\share\"),
+            Some(DetectedTarget::NetworkShareRoot(r"\\server.invalid\share\".to_string()))
+        );
+        for text in [r"\\hline", r"\\ a comment \ here", r"\\?\C:\Windows", r"\\.\pipe\name"] {
+            assert!(OpenTargetAction::classify_target(text).is_none(), "{text}");
+        }
+    }
+
+    #[test]
+    fn local_paths_must_exist_and_are_selected_rather_than_launched() {
+        let executable = std::env::current_exe().expect("test executable path");
+        let path = executable.to_string_lossy().into_owned();
+        assert_eq!(
+            OpenTargetAction::classify_target(&path),
+            Some(DetectedTarget::FilesystemPath(path.clone()))
+        );
+        assert_eq!(
+            OpenTargetAction::build_explorer_arguments(&path, true),
+            format!("/select,\"{path}\"")
+        );
+        assert!(OpenTargetAction::classify_target(r"C:\no\such\file.txt").is_none());
+    }
+}

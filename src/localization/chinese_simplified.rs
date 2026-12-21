@@ -1,0 +1,48 @@
+//! Simplified Chinese interface strings.
+
+use windows::core::w;
+
+use crate::localization::ui_text::UiText;
+
+pub const CHINESE_SIMPLIFIED: UiText = UiText {
+    locale_name: w!("zh-CN"),
+    language_name: "简体中文",
+    tray_tooltip_active: "Wisp — 已开启",
+    tray_tooltip_paused: "Wisp — 已暂停",
+    tray_menu_settings: "设置",
+    tray_menu_pause: "暂停",
+    tray_menu_resume: "继续",
+    tray_menu_quit: "退出",
+    startup_failure_message: "无法启动 Wisp。",
+    tooltip_cut: "剪切",
+    tooltip_copy: "复制",
+    tooltip_paste: "粘贴",
+    tooltip_change_case: "更改大小写",
+    tooltip_clean_whitespace: "删除多余空格",
+    tooltip_web_search: "用 Google 搜索",
+    tooltip_open_link: "在浏览器中打开链接",
+    tooltip_reveal_path: "在文件夹中显示",
+    tooltip_copy_color: "复制颜色代码",
+    tooltip_math_replace: "替换为结果",
+    tooltip_math_copy: "复制结果",
+    label_open_link: "打开",
+    label_reveal_path: "显示",
+    settings_label_math: "计算结果",
+    settings_label_color: "颜色预览",
+    settings_label_open: "打开链接和文件路径",
+    settings_window_title: "Wisp 设置",
+    settings_section_general: "常规",
+    settings_section_buttons: "工具条上的按钮",
+    settings_section_excluded: "不显示 Wisp 的应用",
+    settings_start_with_windows: "开机时启动",
+    settings_theme: "主题",
+    settings_theme_system: "Windows",
+    settings_theme_light: "浅色",
+    settings_theme_dark: "深色",
+    settings_language: "语言",
+    settings_language_system: "Windows 语言",
+    settings_no_excluded_applications: "Wisp 目前在所有应用中显示。",
+    settings_add_application: "添加应用",
+    settings_browse_application: "选择其他应用",
+    settings_application_file_filter: "应用 (*.exe)\0*.exe\0\0",
+};

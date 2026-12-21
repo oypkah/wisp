@@ -1,0 +1,48 @@
+//! German interface strings.
+
+use windows::core::w;
+
+use crate::localization::ui_text::UiText;
+
+pub const GERMAN: UiText = UiText {
+    locale_name: w!("de-DE"),
+    language_name: "Deutsch",
+    tray_tooltip_active: "Wisp — Aktiv",
+    tray_tooltip_paused: "Wisp — Pausiert",
+    tray_menu_settings: "Einstellungen",
+    tray_menu_pause: "Pausieren",
+    tray_menu_resume: "Fortsetzen",
+    tray_menu_quit: "Beenden",
+    startup_failure_message: "Wisp konnte nicht gestartet werden.",
+    tooltip_cut: "Ausschneiden",
+    tooltip_copy: "Kopieren",
+    tooltip_paste: "Einfügen",
+    tooltip_change_case: "Groß-/Kleinschreibung ändern",
+    tooltip_clean_whitespace: "Überflüssige Leerzeichen entfernen",
+    tooltip_web_search: "Mit Google suchen",
+    tooltip_open_link: "Link im Browser öffnen",
+    tooltip_reveal_path: "Im Ordner anzeigen",
+    tooltip_copy_color: "Farbcode kopieren",
+    tooltip_math_replace: "Durch Ergebnis ersetzen",
+    tooltip_math_copy: "Ergebnis kopieren",
+    label_open_link: "Öffnen",
+    label_reveal_path: "Anzeigen",
+    settings_label_math: "Rechenergebnis",
+    settings_label_color: "Farbvorschau",
+    settings_label_open: "Links und Dateipfade öffnen",
+    settings_window_title: "Wisp-Einstellungen",
+    settings_section_general: "Allgemein",
+    settings_section_buttons: "Schaltflächen in der Leiste",
+    settings_section_excluded: "Apps, in denen Wisp nicht erscheint",
+    settings_start_with_windows: "Mit Windows starten",
+    settings_theme: "Design",
+    settings_theme_system: "Windows",
+    settings_theme_light: "Hell",
+    settings_theme_dark: "Dunkel",
+    settings_language: "Sprache",
+    settings_language_system: "Windows-Sprache",
+    settings_no_excluded_applications: "Wisp erscheint derzeit in allen Apps.",
+    settings_add_application: "App hinzufügen",
+    settings_browse_application: "Andere App auswählen",
+    settings_application_file_filter: "Apps (*.exe)\0*.exe\0\0",
+};
