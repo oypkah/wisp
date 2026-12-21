@@ -1,0 +1,64 @@
+# CLAUDE.md
+
+This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
+
+## Overview
+
+Wisp is a PopClip-style text selection bar for Windows 11, written in Rust directly on the `windows` crate (Win32, `Windows.UI.Composition`, Direct2D/DirectWrite, UI Automation) without a UI framework or WebView. Selecting text with the mouse opens a small frosted-glass pill whose buttons depend on the selection.
+
+## Commands
+
+```powershell
+cargo build --release                            # target\release\wisp.exe
+cargo clippy --all-targets -- -D warnings
+cargo test                                       # all tests
+cargo test follows_turkish_dotted                # one test, by part of its name
+cargo test math_evaluation_action                # all tests of one module
+cargo test -- --ignored                          # overwrites, then restores, the real clipboard
+```
+
+- Wisp is a single-instance tray application. A running instance locks `wisp.exe`, so exit it from the tray menu before a release build.
+- The icon and manifest are linked from the precompiled `assets/wisp.res`. After changing either, recompile it with the command in `assets/wisp.rc`.
+
+## Architecture
+
+`main.rs` wires everything together and runs the message loop. `ApplicationController` (`application.rs`) receives the overlay window's messages and connects the modules.
+
+### From selection to edit
+
+1. `MouseSelectionDetector` runs a low-level mouse hook on its own thread, because Windows delivers every mouse event through it. The hook only touches atomics and posts `WM_APP_*` messages.
+2. The controller drops the gesture when Wisp is paused, or when the application is fullscreen or excluded in the settings.
+3. `SelectionWorker`, a background thread with its own COM apartment, reads the text through a chain of `SelectionReader`s: UI Automation first, then a simulated copy with the clipboard restored afterwards. It also records whether the text can be edited (`SelectionEditability`) and which window was active.
+4. `ActionRegistry` evaluates the enabled `SelectionAction`s against the `SelectionContext`, and the pill opens. `OverlayDismissalWatcher` holds the keyboard and window hooks only while it is visible.
+5. A clicked action returns an `ActionEffect` and never touches another application itself. The pill closes first; then copying and opening run on the UI thread, while cutting, pasting, and replacing run on `SelectionWorker`, and only if the recorded window is still active.
+
+To add a button, implement `SelectionAction` in `src/actions/` and register it in `ActionRegistry::with_default_actions`. The settings window lists it automatically.
+
+### Drawing
+
+- `BubbleShape` is the single source for the outline, clickable region, and entrance animation of the pill and its tooltip.
+- `Direct2dCanvas` draws in device-independent pixels onto both the composition surfaces and the settings window. `LogicalRect` and `PhysicalRect` are separate types so that DPI mistakes fail to compile.
+- Colors come from `ThemeColors`, resolved each time a window is drawn.
+- Menus and dialogs run their own message loops, so window procedures can be re-entered. The overlay guards against this with `IS_DISPATCHING_MESSAGE`, the settings window with `try_borrow_mut`.
+
+### Interface languages
+
+- Every user-visible string is a field of `UiText` in `src/localization/`, filled in once per language, so a missing translation does not compile.
+- `resolve_ui_text` picks the language: the Windows display language by default, a fixed one if chosen in the settings, and English when Windows uses an unsupported language. This is separate from the regional format, which drives decimal separators and Turkish casing.
+- To add a language, add its strings file and a `UiLanguage` variant, including its entry in `UiLanguage::ALL`. The settings list it automatically.
+- Controls in the settings window have fixed widths. `every_translation_fits_its_place` measures every translation with the real fonts and lists the ones that are too long.
+- `UiText::locale_name` decides which font DirectWrite uses for Chinese, Japanese, and Korean characters.
+
+### Constraints that span modules
+
+- The user's clipboard must survive every operation. If it cannot be backed up, the copy shortcut is not sent.
+- Editing shortcuts are never sent to terminals or File Explorer (`CLIPBOARD_FALLBACK_BLOCKED_WINDOW_CLASSES`). Chromium windows get `Ctrl+Insert` instead of `Ctrl+C`, which could interrupt an embedded terminal.
+- Replacing goes through the clipboard and `Ctrl+V`, because `ValuePattern.SetValue` in UI Automation replaces the whole field instead of the selection.
+- Settings live in `%APPDATA%\Wisp\settings.ini`; "start with Windows" lives only in the registry.
+
+## Conventions
+
+- Everything in the repository is in English: code, comments, tests, and documentation. The exceptions are the translations in `src/localization/` and Turkish letters that a feature or test is about.
+- No magic values: constants belong in `src/constants/`, and user-visible strings in `src/localization/`.
+- No abbreviations or single-letter names.
+- No polling timers. Wisp must use no CPU while idle.
