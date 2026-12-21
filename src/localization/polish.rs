@@ -9,7 +9,7 @@ pub const POLISH: UiText = UiText {
     language_name: "Polski",
     tray_tooltip_active: "Wisp — Aktywny",
     tray_tooltip_paused: "Wisp — Wstrzymany",
-    tray_menu_settings: "Ustawienia",
+    label_settings: "Ustawienia",
     tray_menu_pause: "Wstrzymaj",
     tray_menu_resume: "Wznów",
     tray_menu_quit: "Zakończ",

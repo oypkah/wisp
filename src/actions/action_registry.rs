@@ -6,6 +6,7 @@ use crate::actions::color_preview_action::ColorPreviewAction;
 use crate::actions::copy_text_action::CopyTextAction;
 use crate::actions::cut_text_action::CutTextAction;
 use crate::actions::math_evaluation_action::MathEvaluationAction;
+use crate::actions::open_settings_action::OpenSettingsAction;
 use crate::actions::open_target_action::OpenTargetAction;
 use crate::actions::paste_text_action::PasteTextAction;
 use crate::actions::selection_action::{ActionDescriptor, ActionEffect, SelectionAction};
@@ -51,6 +52,7 @@ impl ActionRegistry {
         registry.register(Box::new(ChangeCaseAction));
         registry.register(Box::new(CleanWhitespaceAction));
         registry.register(Box::new(WebSearchAction));
+        registry.register(Box::new(OpenSettingsAction));
         registry
     }
 
@@ -68,6 +70,7 @@ impl ActionRegistry {
     pub fn action_summaries(&self, text: &UiText) -> Vec<ActionSummary> {
         self.registered_actions
             .iter()
+            .filter(|action| !action.is_permanent())
             .map(|action| ActionSummary {
                 identifier: action.identifier(),
                 label: action.settings_label(text),
@@ -84,9 +87,10 @@ impl ActionRegistry {
     ) -> Vec<EvaluatedActionItem> {
         let mut contextual_items = Vec::new();
         let mut universal_items = Vec::new();
+        let mut permanent_items = Vec::new();
 
         for (index, action) in self.registered_actions.iter().enumerate() {
-            if !is_action_enabled(action.identifier()) {
+            if !action.is_permanent() && !is_action_enabled(action.identifier()) {
                 continue;
             }
             if let Some(descriptor) = action.evaluate(context, text) {
@@ -94,7 +98,9 @@ impl ActionRegistry {
                     registry_index: index,
                     descriptor,
                 };
-                if action.is_contextual_highlight() {
+                if action.is_permanent() {
+                    permanent_items.push(evaluated_item);
+                } else if action.is_contextual_highlight() {
                     contextual_items.push(evaluated_item);
                 } else {
                     universal_items.push(evaluated_item);
@@ -108,8 +114,14 @@ impl ActionRegistry {
             last_contextual.descriptor.show_trailing_separator = true;
         }
 
-        contextual_items.extend(universal_items);
-        contextual_items
+        let mut items = contextual_items;
+        items.extend(universal_items);
+        // Permanent actions alone are no reason to open the bar.
+        if let Some(last_item) = items.last_mut() {
+            last_item.descriptor.show_trailing_separator = !permanent_items.is_empty();
+            items.extend(permanent_items);
+        }
+        items
     }
 
     pub fn execute_by_registry_index(
@@ -127,8 +139,8 @@ impl ActionRegistry {
 mod tests {
     use super::*;
     use crate::constants::action_constants::{
-        ACTION_ID_COPY_TEXT, ACTION_ID_CUT_TEXT, ACTION_ID_MATH_EVALUATION, ACTION_ID_PASTE_TEXT,
-        ACTION_ID_WEB_SEARCH,
+        ACTION_ID_COPY_TEXT, ACTION_ID_CUT_TEXT, ACTION_ID_MATH_EVALUATION,
+        ACTION_ID_OPEN_SETTINGS, ACTION_ID_PASTE_TEXT, ACTION_ID_WEB_SEARCH,
     };
     use crate::domain::selection_context::SelectionEditability;
     use crate::domain::geometry::PhysicalPoint;
@@ -198,6 +210,27 @@ mod tests {
             identifiers_for(SelectionEditability::Editable, |id| id != ACTION_ID_WEB_SEARCH);
         assert!(!without_search.contains(&ACTION_ID_WEB_SEARCH));
         assert!(without_search.contains(&ACTION_ID_COPY_TEXT));
+    }
+
+    #[test]
+    fn settings_button_always_ends_the_bar_and_is_not_listed_in_the_settings() {
+        for editability in [SelectionEditability::Editable, SelectionEditability::ReadOnly] {
+            let only_copy = identifiers_for(editability, |id| id == ACTION_ID_COPY_TEXT);
+            assert_eq!(only_copy, [ACTION_ID_COPY_TEXT, ACTION_ID_OPEN_SETTINGS]);
+            let everything = identifiers_for(editability, |_| true);
+            assert_eq!(everything.last(), Some(&ACTION_ID_OPEN_SETTINGS));
+        }
+        assert!(
+            ActionRegistry::with_default_actions()
+                .action_summaries(&ENGLISH)
+                .iter()
+                .all(|summary| summary.identifier != ACTION_ID_OPEN_SETTINGS)
+        );
+    }
+
+    #[test]
+    fn settings_button_alone_does_not_open_the_bar() {
+        assert!(identifiers_for(SelectionEditability::Editable, |_| false).is_empty());
     }
 
     #[test]

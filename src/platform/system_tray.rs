@@ -85,7 +85,7 @@ impl SystemTrayIcon {
             text.tray_menu_pause
         };
         let (entries, commands): (Vec<MenuEntry>, Vec<Option<TrayMenuCommand>>) = [
-            (MenuEntry::Item(text.tray_menu_settings), Some(TrayMenuCommand::OpenSettings)),
+            (MenuEntry::Item(text.label_settings), Some(TrayMenuCommand::OpenSettings)),
             (MenuEntry::Item(toggle_label), Some(TrayMenuCommand::TogglePause)),
             (MenuEntry::Separator, None),
             (MenuEntry::Item(text.tray_menu_quit), Some(TrayMenuCommand::QuitApplication)),

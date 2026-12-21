@@ -9,7 +9,7 @@ pub const UKRAINIAN: UiText = UiText {
     language_name: "Українська",
     tray_tooltip_active: "Wisp — Увімкнено",
     tray_tooltip_paused: "Wisp — Призупинено",
-    tray_menu_settings: "Налаштування",
+    label_settings: "Налаштування",
     tray_menu_pause: "Призупинити",
     tray_menu_resume: "Відновити",
     tray_menu_quit: "Вийти",

@@ -9,7 +9,7 @@ pub const DUTCH: UiText = UiText {
     language_name: "Nederlands",
     tray_tooltip_active: "Wisp — Actief",
     tray_tooltip_paused: "Wisp — Gepauzeerd",
-    tray_menu_settings: "Instellingen",
+    label_settings: "Instellingen",
     tray_menu_pause: "Pauzeren",
     tray_menu_resume: "Hervatten",
     tray_menu_quit: "Afsluiten",

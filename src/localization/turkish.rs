@@ -9,7 +9,7 @@ pub const TURKISH: UiText = UiText {
     language_name: "Türkçe",
     tray_tooltip_active: "Wisp — Açık",
     tray_tooltip_paused: "Wisp — Duraklatıldı",
-    tray_menu_settings: "Ayarlar",
+    label_settings: "Ayarlar",
     tray_menu_pause: "Duraklat",
     tray_menu_resume: "Devam et",
     tray_menu_quit: "Çıkış",

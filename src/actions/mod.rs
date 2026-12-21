@@ -10,6 +10,7 @@ pub mod color_preview_action;
 pub mod copy_text_action;
 pub mod cut_text_action;
 pub mod math_evaluation_action;
+pub mod open_settings_action;
 pub mod open_target_action;
 pub mod paste_text_action;
 pub mod selection_action;

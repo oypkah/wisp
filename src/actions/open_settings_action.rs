@@ -1,0 +1,39 @@
+//! Opens the settings window from the right end of the bar.
+
+use crate::actions::selection_action::{ActionDescriptor, ActionEffect, SelectionAction};
+use crate::constants::action_constants::ACTION_ID_OPEN_SETTINGS;
+use crate::constants::theme_palette::GLYPH_SETTINGS;
+use crate::domain::selection_context::SelectionContext;
+use crate::localization::ui_text::UiText;
+
+pub struct OpenSettingsAction;
+
+impl SelectionAction for OpenSettingsAction {
+    fn identifier(&self) -> &'static str {
+        ACTION_ID_OPEN_SETTINGS
+    }
+
+    fn settings_label(&self, text: &UiText) -> &'static str {
+        text.label_settings
+    }
+
+    fn settings_glyph(&self) -> char {
+        GLYPH_SETTINGS
+    }
+
+    fn is_permanent(&self) -> bool {
+        true
+    }
+
+    fn evaluate(&self, _context: &SelectionContext, text: &UiText) -> Option<ActionDescriptor> {
+        Some(ActionDescriptor::icon_only(
+            ACTION_ID_OPEN_SETTINGS,
+            text.label_settings,
+            GLYPH_SETTINGS,
+        ))
+    }
+
+    fn execute(&self, _context: &SelectionContext) -> ActionEffect {
+        ActionEffect::OpenSettings
+    }
+}

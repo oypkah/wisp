@@ -9,7 +9,7 @@ pub const KOREAN: UiText = UiText {
     language_name: "한국어",
     tray_tooltip_active: "Wisp — 켜짐",
     tray_tooltip_paused: "Wisp — 일시 중지됨",
-    tray_menu_settings: "설정",
+    label_settings: "설정",
     tray_menu_pause: "일시 중지",
     tray_menu_resume: "다시 시작",
     tray_menu_quit: "종료",

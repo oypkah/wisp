@@ -298,7 +298,7 @@ impl ApplicationController {
         }
     }
 
-    fn apply_effect(&self, effect: ActionEffect, selection: &ExtractedSelection) {
+    fn apply_effect(&mut self, effect: ActionEffect, selection: &ExtractedSelection) {
         let edit = match effect {
             ActionEffect::None => return,
             ActionEffect::CopyText(text) => {
@@ -307,6 +307,7 @@ impl ApplicationController {
             }
             ActionEffect::OpenUrl(url) => return open_url(&url),
             ActionEffect::OpenFileExplorer { arguments } => return open_file_explorer(&arguments),
+            ActionEffect::OpenSettings => return self.open_settings(),
             ActionEffect::CutSelection => SelectionEdit::Cut,
             ActionEffect::PasteClipboard => SelectionEdit::Paste,
             ActionEffect::ReplaceSelection(text) => SelectionEdit::Replace {

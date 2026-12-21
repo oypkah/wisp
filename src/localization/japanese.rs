@@ -9,7 +9,7 @@ pub const JAPANESE: UiText = UiText {
     language_name: "日本語",
     tray_tooltip_active: "Wisp — オン",
     tray_tooltip_paused: "Wisp — 一時停止中",
-    tray_menu_settings: "設定",
+    label_settings: "設定",
     tray_menu_pause: "一時停止",
     tray_menu_resume: "再開",
     tray_menu_quit: "終了",

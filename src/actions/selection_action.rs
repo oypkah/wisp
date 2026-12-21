@@ -75,6 +75,7 @@ pub enum ActionEffect {
     ReplaceSelection(String),
     OpenUrl(String),
     OpenFileExplorer { arguments: String },
+    OpenSettings,
 }
 
 impl ActionEffect {
@@ -100,6 +101,12 @@ pub trait SelectionAction: Send + Sync {
     /// Returns `true` if this action represents a context-specific smart match
     /// (e.g., Math result, Color preview, Open URL) rather than a universal tool.
     fn is_contextual_highlight(&self) -> bool {
+        false
+    }
+
+    /// Permanent actions end every bar and cannot be turned off, so the settings
+    /// window does not list them.
+    fn is_permanent(&self) -> bool {
         false
     }
 

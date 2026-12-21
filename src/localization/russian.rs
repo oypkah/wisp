@@ -9,7 +9,7 @@ pub const RUSSIAN: UiText = UiText {
     language_name: "Русский",
     tray_tooltip_active: "Wisp — Включён",
     tray_tooltip_paused: "Wisp — Приостановлен",
-    tray_menu_settings: "Настройки",
+    label_settings: "Настройки",
     tray_menu_pause: "Приостановить",
     tray_menu_resume: "Возобновить",
     tray_menu_quit: "Выход",

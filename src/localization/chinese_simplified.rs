@@ -9,7 +9,7 @@ pub const CHINESE_SIMPLIFIED: UiText = UiText {
     language_name: "简体中文",
     tray_tooltip_active: "Wisp — 已开启",
     tray_tooltip_paused: "Wisp — 已暂停",
-    tray_menu_settings: "设置",
+    label_settings: "设置",
     tray_menu_pause: "暂停",
     tray_menu_resume: "继续",
     tray_menu_quit: "退出",

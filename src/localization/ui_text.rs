@@ -10,7 +10,8 @@ pub struct UiText {
     pub language_name: &'static str,
     pub tray_tooltip_active: &'static str,
     pub tray_tooltip_paused: &'static str,
-    pub tray_menu_settings: &'static str,
+    /// Used by the tray menu and by the last button on the bar.
+    pub label_settings: &'static str,
     pub tray_menu_pause: &'static str,
     pub tray_menu_resume: &'static str,
     pub tray_menu_quit: &'static str,

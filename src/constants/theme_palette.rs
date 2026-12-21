@@ -97,3 +97,4 @@ pub const GLYPH_REMOVE: char = '\u{E711}';
 pub const GLYPH_ADD: char = '\u{E710}';
 pub const GLYPH_CHEVRON_DOWN: char = '\u{E70D}';
 pub const GLYPH_APPLICATION: char = '\u{ECAA}';
+pub const GLYPH_SETTINGS: char = '\u{E713}';
