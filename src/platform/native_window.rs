@@ -5,7 +5,7 @@ use windows::Win32::Graphics::Dwm::{DWMWA_USE_IMMERSIVE_DARK_MODE, DwmSetWindowA
 use windows::Win32::Graphics::Gdi::InvalidateRect;
 use windows::Win32::UI::HiDpi::{AdjustWindowRectExForDpi, GetDpiForWindow};
 use windows::Win32::UI::WindowsAndMessaging::{
-    GetClientRect, SWP_NOACTIVATE, SWP_NOZORDER, SetWindowPos, WINDOW_EX_STYLE, WINDOW_STYLE,
+    GetClientRect, GetWindowThreadProcessId, SWP_NOACTIVATE, SWP_NOZORDER, SetWindowPos, WINDOW_EX_STYLE, WINDOW_STYLE,
 };
 use windows::core::BOOL;
 
@@ -15,6 +15,12 @@ use crate::platform::display_environment::query_monitor_at_point;
 
 pub fn window_dpi_scale(window: HWND) -> DpiScale {
     DpiScale::from_dpi(unsafe { GetDpiForWindow(window) })
+}
+
+pub fn process_id_of_window(window: HWND) -> u32 {
+    let mut process_id = 0;
+    unsafe { GetWindowThreadProcessId(window, Some(&mut process_id)) };
+    process_id
 }
 
 pub fn client_size_px(window: HWND) -> (i32, i32) {

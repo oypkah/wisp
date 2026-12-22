@@ -5,7 +5,7 @@ use std::ptr::copy_nonoverlapping;
 use std::thread;
 use std::time::Duration;
 
-use windows::Win32::Foundation::{GlobalFree, HANDLE, HGLOBAL};
+use windows::Win32::Foundation::{GlobalFree, HANDLE, HGLOBAL, HWND};
 use windows::Win32::System::DataExchange::{
     CloseClipboard, EmptyClipboard, EnumClipboardFormats, GetClipboardData,
     GetClipboardFormatNameW, GetClipboardSequenceNumber, OpenClipboard, SetClipboardData,
@@ -22,10 +22,11 @@ use windows::Win32::UI::Input::KeyboardAndMouse::{
     KEYEVENTF_EXTENDEDKEY, KEYEVENTF_KEYUP, SendInput, VIRTUAL_KEY, VK_CONTROL, VK_INSERT,
     VK_LWIN, VK_MENU, VK_RWIN, VK_SHIFT,
 };
+use windows::core::Result;
 
 use crate::constants::layout_metrics::{
-    CLIPBOARD_OPEN_MAX_ATTEMPTS, CLIPBOARD_OPEN_RETRY_INTERVAL_MS, INPUT_MODIFIER_SETTLE_DELAY_MS,
-    MAXIMUM_CLIPBOARD_SNAPSHOT_BYTES,
+    CLIPBOARD_OPEN_MAX_ATTEMPTS, CLIPBOARD_OPEN_RETRY_INTERVAL_MS, CLIPBOARD_RESTORE_MAX_ATTEMPTS,
+    INPUT_MODIFIER_SETTLE_DELAY_MS, MAXIMUM_CLIPBOARD_SNAPSHOT_BYTES,
 };
 use crate::constants::window_identifiers::CHROMIUM_WINDOW_CLASS;
 
@@ -57,21 +58,34 @@ const OLE_LINK_FORMAT_NAMES: &[&str] = &[
 ];
 
 /// Ensures `CloseClipboard` is always called when leaving scope.
-struct ScopedClipboardGuard;
+pub struct ScopedClipboardGuard;
 
 impl ScopedClipboardGuard {
-    /// Retries briefly, because another application may hold the clipboard for
-    /// a few milliseconds right after it changes.
     fn try_open() -> Option<Self> {
-        for attempt in 0..CLIPBOARD_OPEN_MAX_ATTEMPTS {
+        Self::try_open_with_attempts(None, CLIPBOARD_OPEN_MAX_ATTEMPTS)
+    }
+
+    /// `new_owner` owns what is placed after the clipboard has been emptied.
+    pub fn try_open_for(new_owner: HWND) -> Option<Self> {
+        Self::try_open_with_attempts(Some(new_owner), CLIPBOARD_OPEN_MAX_ATTEMPTS)
+    }
+
+    /// Retries, because another application may hold the clipboard for a while
+    /// right after it changes.
+    fn try_open_with_attempts(new_owner: Option<HWND>, maximum_attempts: usize) -> Option<Self> {
+        for attempt in 0..maximum_attempts {
             if attempt > 0 {
                 thread::sleep(Duration::from_millis(CLIPBOARD_OPEN_RETRY_INTERVAL_MS));
             }
-            if unsafe { OpenClipboard(None) }.is_ok() {
+            if unsafe { OpenClipboard(new_owner) }.is_ok() {
                 return Some(Self);
             }
         }
         None
+    }
+
+    pub fn empty(&self) -> Result<()> {
+        unsafe { EmptyClipboard() }
     }
 }
 
@@ -138,24 +152,26 @@ pub fn read_clipboard_unicode_text() -> Option<String> {
 }
 
 pub fn write_clipboard_unicode_text(text: &str) -> bool {
-    let Some(_clipboard_guard) = ScopedClipboardGuard::try_open() else {
+    let Some(clipboard_guard) = ScopedClipboardGuard::try_open() else {
         return false;
     };
+    clipboard_guard.empty().is_ok()
+        && place_bytes_on_open_clipboard(
+            u32::from(CF_UNICODETEXT.0),
+            &encode_clipboard_text(text),
+        )
+}
 
-    if unsafe { EmptyClipboard() }.is_err() {
-        return false;
-    }
-
-    let text_bytes: Vec<u8> = text
-        .encode_utf16()
+/// The memory layout of `CF_UNICODETEXT`.
+pub fn encode_clipboard_text(text: &str) -> Vec<u8> {
+    text.encode_utf16()
         .chain(std::iter::once(0))
         .flat_map(u16::to_ne_bytes)
-        .collect();
-    place_bytes_on_open_clipboard(u32::from(CF_UNICODETEXT.0), &text_bytes)
+        .collect()
 }
 
 /// Requires the clipboard to be open. Windows owns the memory on success.
-fn place_bytes_on_open_clipboard(format: u32, bytes: &[u8]) -> bool {
+pub fn place_bytes_on_open_clipboard(format: u32, bytes: &[u8]) -> bool {
     let Ok(allocated_memory) = (unsafe { GlobalAlloc(GMEM_MOVEABLE, bytes.len()) }) else {
         return false;
     };
@@ -266,10 +282,12 @@ impl ClipboardSnapshot {
     }
 
     pub fn restore(self) {
-        let Some(_clipboard_guard) = ScopedClipboardGuard::try_open() else {
+        let clipboard_guard =
+            ScopedClipboardGuard::try_open_with_attempts(None, CLIPBOARD_RESTORE_MAX_ATTEMPTS);
+        let Some(clipboard_guard) = clipboard_guard else {
             return;
         };
-        if unsafe { EmptyClipboard() }.is_err() {
+        if clipboard_guard.empty().is_err() {
             return;
         }
         for (format, bytes) in &self.entries {

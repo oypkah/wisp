@@ -11,7 +11,7 @@ use windows::Win32::Graphics::Gdi::{
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::UI::WindowsAndMessaging::{
     AllowSetForegroundWindow, CS_HREDRAW, CS_VREDRAW, CreateWindowExW, DefWindowProcW,
-    FindWindowW, GWL_EXSTYLE, GWLP_USERDATA, GetWindowThreadProcessId,
+    FindWindowW, GWL_EXSTYLE, GWLP_USERDATA,
     GetWindowLongPtrW, HWND_TOPMOST, IDC_ARROW, LWA_ALPHA, LoadCursorW,
     MA_NOACTIVATE, PostMessageW, PostQuitMessage, RegisterClassExW, SW_HIDE, SW_SHOWNOACTIVATE,
     SWP_NOACTIVATE, SetLayeredWindowAttributes, SetWindowLongPtrW, SetWindowPos, ShowWindow, WM_CLOSE, WM_DESTROY,
@@ -26,6 +26,7 @@ use crate::constants::window_identifiers::{
 };
 use crate::domain::bubble_shape::{ArrowEdge, BubbleShape};
 use crate::domain::geometry::{DpiScale, PhysicalRect};
+use crate::platform::native_window::process_id_of_window;
 
 const FULL_OPACITY_ALPHA: u8 = 255;
 
@@ -178,9 +179,7 @@ impl OverlayWindow {
             let Ok(window) = FindWindowW(OVERLAY_WINDOW_CLASS_NAME, None) else {
                 return;
             };
-            let mut process_id = 0;
-            GetWindowThreadProcessId(window, Some(&mut process_id));
-            let _ = AllowSetForegroundWindow(process_id);
+            let _ = AllowSetForegroundWindow(process_id_of_window(window));
             let _ = PostMessageW(Some(window), WM_APP_OPEN_SETTINGS, WPARAM(0), LPARAM(0));
         }
     }

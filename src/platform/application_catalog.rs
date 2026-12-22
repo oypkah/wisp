@@ -11,9 +11,11 @@ use windows::Win32::System::Threading::{
 };
 use windows::Win32::UI::WindowsAndMessaging::{
     EnumChildWindows, EnumWindows, GA_ROOT, GWL_EXSTYLE, GetAncestor, GetWindowLongPtrW,
-    GetWindowTextLengthW, GetWindowThreadProcessId, IsWindowVisible, WS_EX_TOOLWINDOW,
+    GetWindowTextLengthW, IsWindowVisible, WS_EX_TOOLWINDOW,
 };
 use windows::core::{BOOL, PWSTR};
+
+use crate::platform::native_window::process_id_of_window;
 
 const MAXIMUM_PATH_UTF16_LENGTH: usize = 1024;
 /// Hosts the frame of Microsoft Store apps, whose content runs in another process.
@@ -88,12 +90,6 @@ fn is_application_window(window: HWND) -> bool {
             && extended_style & WS_EX_TOOLWINDOW.0 == 0
             && cloaked == 0
     }
-}
-
-fn process_id_of_window(window: HWND) -> u32 {
-    let mut process_id = 0;
-    unsafe { GetWindowThreadProcessId(window, Some(&mut process_id)) };
-    process_id
 }
 
 fn executable_name_of_process(process_id: u32) -> Option<String> {

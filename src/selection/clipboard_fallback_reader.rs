@@ -72,6 +72,7 @@ impl SelectionReader for ClipboardFallbackReader {
         captured_text.map(|text| CapturedSelection {
             text,
             editability: UiAutomationSelectionReader::query_focused_editability(),
+            visible_areas: None,
         })
     }
 }

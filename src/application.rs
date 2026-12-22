@@ -171,6 +171,7 @@ impl ApplicationController {
         }
         self.selection_worker.request_extraction(ExtractionRequest {
             source_window_handle: snapshot.source_window_handle,
+            start_point: snapshot.start_point,
             cursor_point: snapshot.cursor_point,
         });
     }

@@ -2,13 +2,16 @@
 
 use windows::Win32::Foundation::HWND;
 
-use crate::domain::geometry::PhysicalPoint;
+use crate::domain::geometry::{PhysicalPoint, PhysicalRect};
 use crate::domain::selection_context::SelectionEditability;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct CapturedSelection {
     pub text: String,
     pub editability: SelectionEditability,
+    /// Where the text is on the screen; empty when it is scrolled out of view.
+    /// `None` when the application does not tell.
+    pub visible_areas: Option<Vec<PhysicalRect>>,
 }
 
 pub trait SelectionReader: Send {

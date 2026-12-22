@@ -9,6 +9,10 @@ pub const OVERLAY_WINDOW_TITLE: PCWSTR = w!("Wisp");
 pub const SETTINGS_WINDOW_CLASS_NAME: PCWSTR = w!("WispSettingsWindowClass");
 pub const WELCOME_WINDOW_CLASS_NAME: PCWSTR = w!("WispWelcomeWindowClass");
 pub const REGION_SELECTOR_WINDOW_CLASS_NAME: PCWSTR = w!("WispRegionSelectorWindowClass");
+pub const DEFERRED_CLIPBOARD_WINDOW_CLASS_NAME: PCWSTR = w!("WispDeferredClipboardWindowClass");
+/// Clipboard managers and the clipboard history of Windows skip such contents.
+pub const CLIPBOARD_FORMAT_HIDDEN_FROM_HISTORY: PCWSTR =
+    w!("ExcludeClipboardContentFromMonitorProcessing");
 /// A calculation, because its result shows best that the bar fits the selection.
 pub const PRACTICE_TEXT: PCWSTR = w!("100 + 25");
 /// Drawn as part of a picture, to be read from the screen. Windows recognizes

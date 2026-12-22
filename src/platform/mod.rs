@@ -2,6 +2,7 @@
 
 pub mod application_catalog;
 pub mod application_icon;
+pub mod deferred_clipboard_text;
 pub mod display_environment;
 pub mod global_shortcut;
 pub mod low_level_hook;

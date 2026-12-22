@@ -42,11 +42,15 @@ static PREVIOUS_CLICK_X_PX: AtomicI32 = AtomicI32::new(0);
 static PREVIOUS_CLICK_Y_PX: AtomicI32 = AtomicI32::new(0);
 static PREVIOUS_CLICK_TIMESTAMP_MS: AtomicU64 = AtomicU64::new(0);
 
+static LATEST_GESTURE_START_X_PX: AtomicI32 = AtomicI32::new(0);
+static LATEST_GESTURE_START_Y_PX: AtomicI32 = AtomicI32::new(0);
 static LATEST_GESTURE_CURSOR_X_PX: AtomicI32 = AtomicI32::new(0);
 static LATEST_GESTURE_CURSOR_Y_PX: AtomicI32 = AtomicI32::new(0);
 static LATEST_GESTURE_SOURCE_HWND: AtomicIsize = AtomicIsize::new(0);
 
 pub struct GestureSnapshot {
+    /// Where the mouse button was pressed.
+    pub start_point: PhysicalPoint,
     pub cursor_point: PhysicalPoint,
     pub source_window_handle: isize,
 }
@@ -81,6 +85,10 @@ impl MouseSelectionDetector {
 
     pub fn read_latest_gesture_snapshot() -> GestureSnapshot {
         GestureSnapshot {
+            start_point: PhysicalPoint::new(
+                LATEST_GESTURE_START_X_PX.load(Ordering::Acquire),
+                LATEST_GESTURE_START_Y_PX.load(Ordering::Acquire),
+            ),
             cursor_point: PhysicalPoint::new(
                 LATEST_GESTURE_CURSOR_X_PX.load(Ordering::Acquire),
                 LATEST_GESTURE_CURSOR_Y_PX.load(Ordering::Acquire),
@@ -194,6 +202,8 @@ unsafe extern "system" fn low_level_mouse_procedure(
                     let source_window = unsafe { WindowFromPoint(mouse_event.pt) };
                     let overlay_raw = TARGET_OVERLAY_HWND.load(Ordering::Acquire);
                     if (source_window.0 as isize) != overlay_raw {
+                        LATEST_GESTURE_START_X_PX.store(down_point.x, Ordering::Release);
+                        LATEST_GESTURE_START_Y_PX.store(down_point.y, Ordering::Release);
                         LATEST_GESTURE_CURSOR_X_PX.store(cursor_point.x, Ordering::Release);
                         LATEST_GESTURE_CURSOR_Y_PX.store(cursor_point.y, Ordering::Release);
                         LATEST_GESTURE_SOURCE_HWND

@@ -3,25 +3,26 @@
 
 use std::sync::mpsc::{self, Receiver, Sender};
 use std::thread;
-use std::time::Duration;
 
 use windows::Win32::Foundation::{HWND, LPARAM, WPARAM};
 use windows::Win32::System::Com::{COINIT_MULTITHREADED, CoInitializeEx, CoUninitialize};
 use windows::Win32::UI::WindowsAndMessaging::{GetForegroundWindow, PostMessageW};
 
-use crate::constants::layout_metrics::PASTE_SETTLE_DELAY_MS;
 use crate::constants::window_identifiers::WM_APP_SELECTION_READY;
 use crate::domain::geometry::PhysicalPoint;
 use crate::domain::selection_context::{SelectionContext, SelectionEditability};
+use crate::platform::deferred_clipboard_text::DeferredClipboardText;
 use crate::platform::display_environment::resolve_copy_shortcut_target_class;
 use crate::platform::system_clipboard::{
-    ClipboardSnapshot, EditingShortcut, current_clipboard_sequence_number, send_editing_shortcut,
-    write_clipboard_unicode_text,
+    ClipboardSnapshot, EditingShortcut, send_editing_shortcut, write_clipboard_unicode_text,
 };
 use crate::selection::selection_reader::SelectionReader;
+use crate::selection::stale_selection_filter::StaleSelectionFilter;
 
 pub struct ExtractionRequest {
     pub source_window_handle: isize,
+    /// Where the mouse button was pressed.
+    pub start_point: PhysicalPoint,
     pub cursor_point: PhysicalPoint,
 }
 
@@ -102,6 +103,7 @@ fn run_worker(
         let _ = CoInitializeEx(None, COINIT_MULTITHREADED);
     }
 
+    let mut stale_selection_filter = StaleSelectionFilter::default();
     while let Ok(first_request) = request_receiver.recv() {
         let mut pending: Vec<WorkerRequest> = vec![first_request];
         pending.extend(request_receiver.try_iter());
@@ -110,7 +112,9 @@ fn run_worker(
         for request in pending {
             match request {
                 WorkerRequest::Extract(request) => {
-                    if let Some(selection) = extract_selection(selection_reader, &request)
+                    let selection =
+                        extract_selection(selection_reader, &mut stale_selection_filter, &request);
+                    if let Some(selection) = selection
                         && result_sender.send(selection).is_ok()
                     {
                         unsafe {
@@ -150,11 +154,16 @@ fn discard_superseded_extractions(pending: &mut Vec<WorkerRequest>) {
 
 fn extract_selection(
     selection_reader: &dyn SelectionReader,
+    stale_selection_filter: &mut StaleSelectionFilter,
     request: &ExtractionRequest,
 ) -> Option<ExtractedSelection> {
     let source_window = HWND(request.source_window_handle as *mut _);
     let target_window_handle = foreground_window_handle();
     let captured = selection_reader.read_selection(source_window, request.cursor_point)?;
+    let gesture_points = [request.start_point, request.cursor_point];
+    if stale_selection_filter.is_stale(target_window_handle, &captured, gesture_points) {
+        return None;
+    }
 
     // Terminals and Explorer never receive editing shortcuts.
     let editability = if resolve_copy_shortcut_target_class(source_window).is_some() {
@@ -190,28 +199,26 @@ fn apply_edit(edit: SelectionEdit, target_window_handle: isize) {
         } => replace_selection(
             &normalize_line_endings(&text),
             restores_clipboard,
-            is_target_active,
+            is_target_active.then_some(HWND(target_window_handle as *mut _)),
         ),
     }
 }
 
-/// If any step fails, the text is still on the clipboard for a manual paste.
-fn replace_selection(text: &str, restores_clipboard: bool, is_target_active: bool) {
-    let previous_contents = ClipboardSnapshot::capture();
-    if !write_clipboard_unicode_text(text) || !is_target_active {
-        return;
-    }
-    let own_sequence_number = current_clipboard_sequence_number();
-    if !send_editing_shortcut(EditingShortcut::Paste) || !restores_clipboard {
-        return;
-    }
-
-    thread::sleep(Duration::from_millis(PASTE_SETTLE_DELAY_MS));
-    // A changed number means the user copied something new in the meantime.
-    if current_clipboard_sequence_number() == own_sequence_number
+/// `active_target` is `None` when the user has switched to another window. Unless
+/// the paste succeeds, the text stays on the clipboard for a manual paste.
+fn replace_selection(text: &str, restores_clipboard: bool, active_target: Option<HWND>) {
+    let previous_contents = restores_clipboard.then(ClipboardSnapshot::capture).flatten();
+    if let Some(target_window) = active_target
         && let Some(previous_contents) = previous_contents
     {
-        previous_contents.restore();
+        if let Some(lent_text) = DeferredClipboardText::lend(text, target_window)
+            && send_editing_shortcut(EditingShortcut::Paste)
+            && lent_text.wait_until_pasted()
+        {
+            previous_contents.restore();
+        }
+    } else if write_clipboard_unicode_text(text) && active_target.is_some() {
+        send_editing_shortcut(EditingShortcut::Paste);
     }
 }
 
@@ -229,6 +236,7 @@ mod tests {
     fn extraction(x: i32) -> WorkerRequest {
         WorkerRequest::Extract(ExtractionRequest {
             source_window_handle: 0,
+            start_point: PhysicalPoint::new(x, 0),
             cursor_point: PhysicalPoint::new(x, 0),
         })
     }

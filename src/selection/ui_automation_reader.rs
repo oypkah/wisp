@@ -3,8 +3,9 @@
 //! Reads active `IUIAutomationTextPattern` selections directly without touching
 //! the user's clipboard or synthesizing keyboard shortcuts.
 
-use windows::Win32::Foundation::{HWND, POINT};
-use windows::Win32::System::Com::{CLSCTX_INPROC_SERVER, CoCreateInstance};
+use windows::Win32::Foundation::{HWND, POINT, RECT};
+use windows::Win32::System::Com::{CLSCTX_INPROC_SERVER, CoCreateInstance, CoTaskMemFree};
+use windows::Win32::System::Ole::SafeArrayDestroy;
 use windows::Win32::UI::Accessibility::{
     CUIAutomation, IUIAutomation, IUIAutomationElement, IUIAutomationTextPattern,
     IUIAutomationTextRange, IUIAutomationValuePattern, UIA_IsReadOnlyAttributeId,
@@ -12,7 +13,7 @@ use windows::Win32::UI::Accessibility::{
 };
 
 use crate::constants::layout_metrics::MAXIMUM_SELECTION_UTF16_LENGTH;
-use crate::domain::geometry::PhysicalPoint;
+use crate::domain::geometry::{PhysicalPoint, PhysicalRect};
 use crate::domain::selection_context::SelectionEditability;
 use crate::selection::selection_reader::{CapturedSelection, SelectionReader};
 
@@ -67,7 +68,33 @@ impl UiAutomationSelectionReader {
         }
     }
 
-    fn extract_from_element(element: &IUIAutomationElement) -> Option<CapturedSelection> {
+    /// One rectangle for each visible line.
+    fn query_visible_areas(
+        automation: &IUIAutomation,
+        text_range: &IUIAutomationTextRange,
+    ) -> Option<Vec<PhysicalRect>> {
+        unsafe {
+            let packed_areas = text_range.GetBoundingRectangles().ok()?;
+            let mut areas: *mut RECT = std::ptr::null_mut();
+            let area_count = automation.SafeArrayToRectNativeArray(packed_areas, &mut areas);
+            let _ = SafeArrayDestroy(packed_areas);
+            let area_count = usize::try_from(area_count.ok()?).ok()?;
+            if areas.is_null() {
+                return Some(Vec::new());
+            }
+            let visible_areas = std::slice::from_raw_parts(areas, area_count)
+                .iter()
+                .map(|area| PhysicalRect::new(area.left, area.top, area.right, area.bottom))
+                .collect();
+            CoTaskMemFree(Some(areas.cast()));
+            Some(visible_areas)
+        }
+    }
+
+    fn extract_from_element(
+        automation: &IUIAutomation,
+        element: &IUIAutomationElement,
+    ) -> Option<CapturedSelection> {
         unsafe {
             let text_pattern: IUIAutomationTextPattern =
                 element.GetCurrentPatternAs(UIA_TextPatternId).ok()?;
@@ -82,6 +109,7 @@ impl UiAutomationSelectionReader {
             let requested_length = MAXIMUM_SELECTION_UTF16_LENGTH as i32 + 1;
             let mut combined_selection = String::new();
             let mut editability = SelectionEditability::Unknown;
+            let mut visible_areas = Some(Vec::new());
             for range_index in 0..range_count {
                 if let Ok(text_range) = ranges.GetElement(range_index)
                     && let Ok(bstr_value) = text_range.GetText(requested_length)
@@ -94,6 +122,9 @@ impl UiAutomationSelectionReader {
                             combined_selection.push('\n');
                         }
                         combined_selection.push_str(&segment);
+                        visible_areas = visible_areas
+                            .zip(Self::query_visible_areas(automation, &text_range))
+                            .map(|(known_areas, further_areas)| [known_areas, further_areas].concat());
                     }
                 }
             }
@@ -101,6 +132,7 @@ impl UiAutomationSelectionReader {
             (!combined_selection.trim().is_empty()).then_some(CapturedSelection {
                 text: combined_selection,
                 editability,
+                visible_areas,
             })
         }
     }
@@ -117,7 +149,7 @@ impl SelectionReader for UiAutomationSelectionReader {
                 CoCreateInstance(&CUIAutomation, None, CLSCTX_INPROC_SERVER).ok()?;
 
             if let Ok(focused_element) = automation.GetFocusedElement()
-                && let Some(captured) = Self::extract_from_element(&focused_element)
+                && let Some(captured) = Self::extract_from_element(&automation, &focused_element)
             {
                 return Some(captured);
             }
@@ -129,7 +161,7 @@ impl SelectionReader for UiAutomationSelectionReader {
             automation
                 .ElementFromPoint(screen_point)
                 .ok()
-                .and_then(|hovered_element| Self::extract_from_element(&hovered_element))
+                .and_then(|hovered_element| Self::extract_from_element(&automation, &hovered_element))
         }
     }
 }
