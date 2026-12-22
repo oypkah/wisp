@@ -1,6 +1,8 @@
 //! Opens Google Translate with the selected text in the default web browser.
 
-use crate::actions::selection_action::{ActionDescriptor, ActionEffect, SelectionAction};
+use crate::actions::selection_action::{
+    ActionDescriptor, ActionEffect, ActionEnvironment, SelectionAction,
+};
 use crate::constants::action_constants::{
     ACTION_ID_TRANSLATE, MAXIMUM_TRANSLATION_QUERY_LENGTH, TRANSLATION_URL_PREFIX,
     TRANSLATION_URL_TEXT_PARAMETER,
@@ -35,22 +37,26 @@ impl SelectionAction for TranslateAction {
         GLYPH_TRANSLATE
     }
 
-    fn evaluate(&self, context: &SelectionContext, text: &UiText) -> Option<ActionDescriptor> {
+    fn evaluate(
+        &self,
+        context: &SelectionContext,
+        environment: &ActionEnvironment,
+    ) -> Option<ActionDescriptor> {
         // Numbers and symbols are the same in every language.
         let has_letters = context.trimmed_text().chars().any(char::is_alphabetic);
         has_letters.then(|| {
             ActionDescriptor::icon_only(
                 ACTION_ID_TRANSLATE,
-                text.tooltip_translate,
+                environment.text.tooltip_translate,
                 GLYPH_TRANSLATE,
             )
         })
     }
 
-    fn execute(&self, context: &SelectionContext, text: &UiText) -> ActionEffect {
+    fn execute(&self, context: &SelectionContext, environment: &ActionEnvironment) -> ActionEffect {
         ActionEffect::OpenUrl(Self::build_translation_url(
             context.trimmed_text(),
-            text.translation_language,
+            environment.text.translation_language,
         ))
     }
 }
@@ -68,7 +74,9 @@ mod tests {
 
     #[test]
     fn text_is_translated_into_the_interface_language() {
-        let ActionEffect::OpenUrl(url) = TranslateAction.execute(&context("Good night"), &TURKISH)
+        let environment = ActionEnvironment::with_text(&TURKISH);
+        let ActionEffect::OpenUrl(url) =
+            TranslateAction.execute(&context("Good night"), &environment)
         else {
             panic!("a web page");
         };
@@ -80,7 +88,8 @@ mod tests {
 
     #[test]
     fn only_text_with_letters_can_be_translated() {
-        assert!(TranslateAction.evaluate(&context("100 + 25"), &ENGLISH).is_none());
-        assert!(TranslateAction.evaluate(&context("你好"), &ENGLISH).is_some());
+        let environment = ActionEnvironment::with_text(&ENGLISH);
+        assert!(TranslateAction.evaluate(&context("100 + 25"), &environment).is_none());
+        assert!(TranslateAction.evaluate(&context("你好"), &environment).is_some());
     }
 }

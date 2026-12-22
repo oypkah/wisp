@@ -1,6 +1,8 @@
 //! Switches the selection between UPPERCASE and Title Case.
 
-use crate::actions::selection_action::{ActionDescriptor, ActionEffect, SelectionAction};
+use crate::actions::selection_action::{
+    ActionDescriptor, ActionEffect, ActionEnvironment, SelectionAction,
+};
 use crate::constants::action_constants::ACTION_ID_CHANGE_CASE;
 use crate::constants::theme_palette::GLYPH_TEXT_CASE;
 use crate::domain::selection_context::SelectionContext;
@@ -90,17 +92,25 @@ impl SelectionAction for ChangeCaseAction {
         GLYPH_TEXT_CASE
     }
 
-    fn evaluate(&self, context: &SelectionContext, text: &UiText) -> Option<ActionDescriptor> {
+    fn evaluate(
+        &self,
+        context: &SelectionContext,
+        environment: &ActionEnvironment,
+    ) -> Option<ActionDescriptor> {
         context.trimmed_text().chars().any(char::is_alphabetic).then(|| {
             ActionDescriptor::icon_only(
                 ACTION_ID_CHANGE_CASE,
-                text.tooltip_change_case,
+                environment.text.tooltip_change_case,
                 GLYPH_TEXT_CASE,
             )
         })
     }
 
-    fn execute(&self, context: &SelectionContext, _text: &UiText) -> ActionEffect {
+    fn execute(
+        &self,
+        context: &SelectionContext,
+        _environment: &ActionEnvironment,
+    ) -> ActionEffect {
         let changed = Self::change_case(context.trimmed_text(), user_language_has_dotless_i());
         ActionEffect::replace_or_copy(context, &changed)
     }

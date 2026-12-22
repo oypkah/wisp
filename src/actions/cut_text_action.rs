@@ -1,6 +1,8 @@
 //! Cuts the selection using the source application's own cut command.
 
-use crate::actions::selection_action::{ActionDescriptor, ActionEffect, SelectionAction};
+use crate::actions::selection_action::{
+    ActionDescriptor, ActionEffect, ActionEnvironment, SelectionAction,
+};
 use crate::constants::action_constants::ACTION_ID_CUT_TEXT;
 use crate::constants::theme_palette::GLYPH_CUT;
 use crate::domain::selection_context::SelectionContext;
@@ -21,13 +23,27 @@ impl SelectionAction for CutTextAction {
         GLYPH_CUT
     }
 
-    fn evaluate(&self, context: &SelectionContext, text: &UiText) -> Option<ActionDescriptor> {
+    fn evaluate(
+        &self,
+        context: &SelectionContext,
+        environment: &ActionEnvironment,
+    ) -> Option<ActionDescriptor> {
         context
             .can_be_edited()
-            .then(|| ActionDescriptor::icon_only(ACTION_ID_CUT_TEXT, text.tooltip_cut, GLYPH_CUT))
+            .then(|| {
+                ActionDescriptor::icon_only(
+                    ACTION_ID_CUT_TEXT,
+                    environment.text.tooltip_cut,
+                    GLYPH_CUT,
+                )
+            })
     }
 
-    fn execute(&self, _context: &SelectionContext, _text: &UiText) -> ActionEffect {
+    fn execute(
+        &self,
+        _context: &SelectionContext,
+        _environment: &ActionEnvironment,
+    ) -> ActionEffect {
         ActionEffect::CutSelection
     }
 }

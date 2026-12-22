@@ -6,6 +6,7 @@
 use std::collections::BTreeSet;
 
 use crate::constants::theme_palette::RgbaColor;
+use crate::domain::ai_assistant::AiAssistant;
 use crate::domain::keyboard_shortcut::KeyboardShortcut;
 use crate::localization::ui_language::{LanguagePreference, UiLanguage};
 
@@ -14,6 +15,7 @@ const FOLLOWS_SYSTEM: &str = "system";
 const KEY_THEME: &str = "theme";
 const KEY_ACCENT: &str = "accent";
 const KEY_SCREEN_TEXT_SHORTCUT: &str = "screen_text_shortcut";
+const KEY_ASSISTANT: &str = "ai_assistant";
 const KEY_STARTUP_DEFAULT_APPLIED: &str = "startup_default_applied";
 const KEY_WELCOME_COMPLETED: &str = "welcome_completed";
 const VALUE_TRUE: &str = "true";
@@ -61,6 +63,7 @@ pub struct UserSettings {
     pub theme: ThemePreference,
     pub accent: AccentPreference,
     pub screen_text_shortcut: KeyboardShortcut,
+    pub assistant: AiAssistant,
     /// Set once Wisp has turned on "start with Windows" by itself, so that it
     /// never overrides a user who turns it off.
     pub is_startup_default_applied: bool,
@@ -91,6 +94,7 @@ impl UserSettings {
                     settings.screen_text_shortcut =
                         KeyboardShortcut::parse(value).unwrap_or_default();
                 }
+                KEY_ASSISTANT => settings.assistant = AiAssistant::from_storage_name(value),
                 KEY_STARTUP_DEFAULT_APPLIED => {
                     settings.is_startup_default_applied = value == VALUE_TRUE;
                 }
@@ -123,6 +127,7 @@ impl UserSettings {
             format!("{KEY_THEME}={}", self.theme.storage_name()),
             format!("{KEY_ACCENT}={accent}"),
             format!("{KEY_SCREEN_TEXT_SHORTCUT}={}", self.screen_text_shortcut),
+            format!("{KEY_ASSISTANT}={}", self.assistant.storage_name()),
         ];
         if self.is_startup_default_applied {
             lines.push(format!("{KEY_STARTUP_DEFAULT_APPLIED}={VALUE_TRUE}"));
@@ -193,6 +198,7 @@ mod tests {
             theme: ThemePreference::Dark,
             accent: AccentPreference::Fixed(RgbaColor::new(0x0A, 0xB0, 0xFF, 0xFF)),
             screen_text_shortcut: KeyboardShortcut::parse("Ctrl + Shift + F9").expect("a shortcut"),
+            assistant: AiAssistant::Claude,
             is_startup_default_applied: true,
             is_welcome_completed: true,
             action_order: vec!["copy_text".to_string(), "cut_text".to_string()],
@@ -206,7 +212,7 @@ mod tests {
 
     #[test]
     fn unreadable_lines_fall_back_to_defaults() {
-        let settings = UserSettings::parse("garbage\r\nlanguage=xx\r\ntheme=purple\r\naccent=#12345\r\nscreen_text_shortcut=Ctrl + C\r\nfuture_option=1\r\n");
+        let settings = UserSettings::parse("garbage\r\nlanguage=xx\r\ntheme=purple\r\naccent=#12345\r\nscreen_text_shortcut=Ctrl + C\r\nai_assistant=clippy\r\nfuture_option=1\r\n");
         assert_eq!(settings, UserSettings::default());
     }
 

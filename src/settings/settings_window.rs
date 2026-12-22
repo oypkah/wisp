@@ -21,7 +21,7 @@ use windows::Win32::UI::WindowsAndMessaging::{
     IsWindow, PostMessageW, RegisterClassExW, SW_RESTORE, SWP_NOACTIVATE, SWP_NOMOVE,
     SWP_NOZORDER, SetForegroundWindow, SetWindowLongPtrW, SetWindowPos,
     SetWindowTextW, ShowWindow, TPM_TOPALIGN,
-    WHEEL_DELTA, WINDOW_EX_STYLE, WINDOW_STYLE, WM_CAPTURECHANGED, WM_CLOSE, WM_DESTROY, WM_DPICHANGED, WM_ERASEBKGND, WM_HOTKEY, WM_KEYDOWN,
+    WHEEL_DELTA, WINDOW_EX_STYLE, WINDOW_STYLE, WM_ACTIVATE, WM_CAPTURECHANGED, WM_CLOSE, WM_DESTROY, WM_DPICHANGED, WM_ERASEBKGND, WM_HOTKEY, WM_KEYDOWN,
     WM_KILLFOCUS,    WM_LBUTTONDOWN, WM_LBUTTONUP, WM_MOUSEMOVE, WM_MOUSEWHEEL, WM_PAINT, WM_SETTINGCHANGE, WNDCLASSEXW,
     WS_CAPTION, WS_MINIMIZEBOX, WS_SYSMENU,
 };
@@ -52,6 +52,9 @@ use crate::platform::system_theme::{
 };
 use crate::platform::user_locale::resolve_ui_text;
 use crate::rendering::direct2d_canvas::{Direct2dCanvas, TextAlignment};
+use crate::rendering::form_controls::{
+    CONTROL_CORNER_RADIUS_DIP, draw_control_box, draw_segment,
+};
 use crate::rendering::graphics_device::DrawingFactories;
 use crate::rendering::window_painter::WindowPainter;
 use crate::settings::settings_layout::{
@@ -67,7 +70,6 @@ const GLYPH_FONT_SIZE_DIP: f32 = 15.0;
 const CHEVRON_FONT_SIZE_DIP: f32 = 10.0;
 const LABEL_GLYPH_WIDTH_DIP: f32 = 26.0;
 const CARD_CORNER_RADIUS_DIP: f32 = 8.0;
-const CONTROL_CORNER_RADIUS_DIP: f32 = 6.0;
 const TOGGLE_WIDTH_DIP: f32 = 38.0;
 const TOGGLE_HEIGHT_DIP: f32 = 20.0;
 const TOGGLE_KNOB_INSET_DIP: f32 = 4.0;
@@ -446,6 +448,9 @@ impl SettingsWindow {
                     }
                 }
             }
+            SettingsCommand::SelectAssistant(assistant) => {
+                self.store.update(|settings| settings.assistant = assistant);
+            }
             SettingsCommand::SelectTheme(theme) => {
                 self.store.update(|settings| settings.theme = theme);
                 self.apply_title_bar_theme();
@@ -680,6 +685,11 @@ impl SettingsWindow {
                 apply_suggested_bounds(self.window, unsafe { &*(lparam.0 as *const RECT) });
                 self.scroll_to(self.scroll_offset_dip);
             }
+            // The welcome window can change settings too.
+            WM_ACTIVATE => {
+                self.rebuild_layout();
+                return None;
+            }
             WM_SETTINGCHANGE => {
                 self.apply_title_bar_theme();
                 self.redraw();
@@ -791,30 +801,17 @@ fn draw_element(
             }
             draw_toggle(canvas, bounds, *is_on, colors);
         }
+        ElementVisual::ChoiceBox => draw_control_box(canvas, bounds, false, colors),
         ElementVisual::DragGrip => draw_drag_grip(canvas, bounds, colors.secondary_text),
-        ElementVisual::Segment { text, is_selected } => {
-            let background = if *is_selected {
-                Some(colors.accent)
-            } else {
-                is_hovered.then_some(colors.hover_background)
-            };
-            if let Some(background) = background {
-                canvas.fill_rounded_rectangle(bounds, CONTROL_CORNER_RADIUS_DIP, background);
-            }
-            let text_color = if *is_selected {
-                colors.text_on_accent
-            } else {
-                colors.primary_text
-            };
-            draw_label(
-                text,
-                bounds,
-                LABEL_FONT_SIZE_DIP,
-                false,
-                text_color,
-                TextAlignment::Center,
-            );
-        }
+        ElementVisual::Segment { text, is_selected } => draw_segment(
+            canvas,
+            bounds,
+            text,
+            LABEL_FONT_SIZE_DIP,
+            *is_selected,
+            is_hovered,
+            colors,
+        ),
         ElementVisual::Swatch { color, is_selected } => {
             draw_swatch(canvas, bounds, *color, *is_selected || is_hovered, colors);
         }
@@ -928,7 +925,7 @@ fn draw_shortcut_field(
     is_hovered: bool,
     colors: &ThemeColors,
 ) {
-    draw_button_background(canvas, bounds, is_hovered, colors);
+    draw_control_box(canvas, bounds, is_hovered, colors);
     if is_recording {
         canvas.stroke_rounded_rectangle(
             bounds,
@@ -981,26 +978,13 @@ fn draw_toggle(canvas: &Direct2dCanvas<'_>, row: LogicalRect, is_on: bool, color
     canvas.fill_rounded_rectangle(knob, knob_size * 0.5, knob_color);
 }
 
-fn draw_button_background(
-    canvas: &Direct2dCanvas<'_>,
-    bounds: LogicalRect,
-    is_hovered: bool,
-    colors: &ThemeColors,
-) {
-    canvas.fill_rounded_rectangle(bounds, CONTROL_CORNER_RADIUS_DIP, colors.card_background);
-    if is_hovered {
-        canvas.fill_rounded_rectangle(bounds, CONTROL_CORNER_RADIUS_DIP, colors.hover_background);
-    }
-    canvas.stroke_rounded_rectangle(bounds, CONTROL_CORNER_RADIUS_DIP, 1.0, colors.border);
-}
-
 fn draw_dropdown(
     canvas: &Direct2dCanvas<'_>,
     bounds: LogicalRect,
     is_hovered: bool,
     colors: &ThemeColors,
 ) {
-    draw_button_background(canvas, bounds, is_hovered, colors);
+    draw_control_box(canvas, bounds, is_hovered, colors);
     let glyph_bounds = LogicalRect::new(
         bounds.right() - LABEL_GLYPH_WIDTH_DIP,
         bounds.y,
@@ -1021,7 +1005,7 @@ fn draw_add_button(
     is_hovered: bool,
     colors: &ThemeColors,
 ) {
-    draw_button_background(canvas, bounds, is_hovered, colors);
+    draw_control_box(canvas, bounds, is_hovered, colors);
     let glyph_bounds = LogicalRect::new(
         bounds.x + ROW_PADDING_DIP * 0.5,
         bounds.y,

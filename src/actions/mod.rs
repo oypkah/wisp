@@ -4,6 +4,7 @@
 //! and registering it in [`action_registry::ActionRegistry`].
 
 pub mod action_registry;
+pub mod ask_assistant_action;
 pub mod change_case_action;
 pub mod clean_whitespace_action;
 pub mod color_preview_action;

@@ -1,6 +1,8 @@
 //! Searches the selected text in the user's default web browser.
 
-use crate::actions::selection_action::{ActionDescriptor, ActionEffect, SelectionAction};
+use crate::actions::selection_action::{
+    ActionDescriptor, ActionEffect, ActionEnvironment, SelectionAction,
+};
 use crate::constants::action_constants::{ACTION_ID_WEB_SEARCH, DEFAULT_WEB_SEARCH_URL_PREFIX};
 use crate::constants::layout_metrics::MAXIMUM_WEB_SEARCH_QUERY_CHARACTER_COUNT;
 use crate::constants::theme_palette::GLYPH_WEB_SEARCH;
@@ -35,15 +37,23 @@ impl SelectionAction for WebSearchAction {
         GLYPH_WEB_SEARCH
     }
 
-    fn evaluate(&self, _context: &SelectionContext, text: &UiText) -> Option<ActionDescriptor> {
+    fn evaluate(
+        &self,
+        _context: &SelectionContext,
+        environment: &ActionEnvironment,
+    ) -> Option<ActionDescriptor> {
         Some(ActionDescriptor::icon_only(
             ACTION_ID_WEB_SEARCH,
-            text.tooltip_web_search,
+            environment.text.tooltip_web_search,
             GLYPH_WEB_SEARCH,
         ))
     }
 
-    fn execute(&self, context: &SelectionContext, _text: &UiText) -> ActionEffect {
+    fn execute(
+        &self,
+        context: &SelectionContext,
+        _environment: &ActionEnvironment,
+    ) -> ActionEffect {
         ActionEffect::OpenUrl(Self::build_search_url(context.trimmed_text()))
     }
 }

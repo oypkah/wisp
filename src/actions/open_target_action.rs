@@ -3,7 +3,9 @@
 
 use std::path::Path;
 
-use crate::actions::selection_action::{ActionDescriptor, ActionEffect, SelectionAction};
+use crate::actions::selection_action::{
+    ActionDescriptor, ActionEffect, ActionEnvironment, SelectionAction,
+};
 use crate::constants::action_constants::{
     ACTION_ID_OPEN_TARGET, DOMAIN_WWW_PREFIX, FILE_EXPLORER_SELECT_ARGUMENT, SCHEME_HTTP_PREFIX,
     SCHEME_HTTPS_PREFIX,
@@ -121,7 +123,12 @@ impl SelectionAction for OpenTargetAction {
         true
     }
 
-    fn evaluate(&self, context: &SelectionContext, text: &UiText) -> Option<ActionDescriptor> {
+    fn evaluate(
+        &self,
+        context: &SelectionContext,
+        environment: &ActionEnvironment,
+    ) -> Option<ActionDescriptor> {
+        let text = environment.text;
         let (label, tooltip) = match Self::classify_target(context.trimmed_text())? {
             DetectedTarget::WebUrl(_) => (text.label_open_link, text.tooltip_open_link),
             DetectedTarget::FilesystemPath(_) | DetectedTarget::NetworkShareRoot(_) => {
@@ -137,7 +144,11 @@ impl SelectionAction for OpenTargetAction {
         ))
     }
 
-    fn execute(&self, context: &SelectionContext, _text: &UiText) -> ActionEffect {
+    fn execute(
+        &self,
+        context: &SelectionContext,
+        _environment: &ActionEnvironment,
+    ) -> ActionEffect {
         match Self::classify_target(context.trimmed_text()) {
             Some(DetectedTarget::WebUrl(url)) => ActionEffect::OpenUrl(url),
             Some(DetectedTarget::FilesystemPath(path)) => ActionEffect::OpenFileExplorer {

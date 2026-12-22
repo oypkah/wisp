@@ -1,7 +1,9 @@
 //! Evaluates selected arithmetic expressions using a safe recursive-descent
 //! parser and displays the computed result directly inside the pill.
 
-use crate::actions::selection_action::{ActionDescriptor, ActionEffect, SelectionAction};
+use crate::actions::selection_action::{
+    ActionDescriptor, ActionEffect, ActionEnvironment, SelectionAction,
+};
 use crate::constants::action_constants::{ACTION_ID_MATH_EVALUATION, MATH_RESULT_LABEL_PREFIX};
 use crate::constants::layout_metrics::{
     MAXIMUM_DISPLAY_LABEL_CHARACTER_COUNT, MAXIMUM_MATH_EXPRESSION_BYTE_LENGTH,
@@ -149,16 +151,20 @@ impl SelectionAction for MathEvaluationAction {
         true
     }
 
-    fn evaluate(&self, context: &SelectionContext, text: &UiText) -> Option<ActionDescriptor> {
+    fn evaluate(
+        &self,
+        context: &SelectionContext,
+        environment: &ActionEnvironment,
+    ) -> Option<ActionDescriptor> {
         let result_text = Self::evaluate_expression(context.trimmed_text())?;
         if result_text.len() > MAXIMUM_DISPLAY_LABEL_CHARACTER_COUNT {
             return None;
         }
         let display_label = format!("{MATH_RESULT_LABEL_PREFIX}{result_text}");
         let tooltip = if context.can_be_edited() {
-            text.tooltip_math_replace
+            environment.text.tooltip_math_replace
         } else {
-            text.tooltip_math_copy
+            environment.text.tooltip_math_copy
         };
         Some(ActionDescriptor::accented_label(
             ACTION_ID_MATH_EVALUATION,
@@ -168,7 +174,11 @@ impl SelectionAction for MathEvaluationAction {
         ))
     }
 
-    fn execute(&self, context: &SelectionContext, _text: &UiText) -> ActionEffect {
+    fn execute(
+        &self,
+        context: &SelectionContext,
+        _environment: &ActionEnvironment,
+    ) -> ActionEffect {
         Self::evaluate_expression(context.trimmed_text())
             .map_or(ActionEffect::None, |result_text| {
                 ActionEffect::replace_or_copy(context, &result_text)

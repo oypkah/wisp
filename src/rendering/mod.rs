@@ -4,6 +4,7 @@ pub mod action_bar_presenter;
 pub mod bubble_geometry;
 pub mod composition_glass_surface;
 pub mod direct2d_canvas;
+pub mod form_controls;
 pub mod graphics_device;
 pub mod tooltip_window;
 pub mod window_painter;

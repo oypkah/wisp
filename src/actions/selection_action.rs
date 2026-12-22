@@ -1,6 +1,7 @@
 //! Core trait and visual descriptor contracts for contextual text actions.
 
 use crate::constants::theme_palette::RgbaColor;
+use crate::domain::ai_assistant::AiAssistant;
 use crate::domain::selection_context::{SelectionContext, SelectionEditability};
 use crate::localization::ui_text::UiText;
 
@@ -64,6 +65,24 @@ impl ActionDescriptor {
     }
 }
 
+/// What actions depend on besides the selection.
+#[derive(Clone, Copy)]
+pub struct ActionEnvironment {
+    pub text: &'static UiText,
+    pub assistant: AiAssistant,
+}
+
+impl ActionEnvironment {
+    pub const fn new(text: &'static UiText, assistant: AiAssistant) -> Self {
+        Self { text, assistant }
+    }
+
+    #[cfg(test)]
+    pub fn with_text(text: &'static UiText) -> Self {
+        Self::new(text, AiAssistant::default())
+    }
+}
+
 /// What a clicked action wants to happen. Actions only decide; the application
 /// carries the effect out.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -74,6 +93,11 @@ pub enum ActionEffect {
     PasteClipboard,
     ReplaceSelection(String),
     OpenUrl(String),
+    /// For web pages that take no text in their address.
+    CopyTextAndOpenUrl {
+        text: String,
+        url: String,
+    },
     OpenFileExplorer { arguments: String },
     OpenSettings,
 }
@@ -111,8 +135,12 @@ pub trait SelectionAction: Send + Sync {
     }
 
     /// Inspects `context` and returns a visual descriptor if this action applies.
-    fn evaluate(&self, context: &SelectionContext, text: &UiText) -> Option<ActionDescriptor>;
+    fn evaluate(
+        &self,
+        context: &SelectionContext,
+        environment: &ActionEnvironment,
+    ) -> Option<ActionDescriptor>;
 
     /// Decides what a click on this action does.
-    fn execute(&self, context: &SelectionContext, text: &UiText) -> ActionEffect;
+    fn execute(&self, context: &SelectionContext, environment: &ActionEnvironment) -> ActionEffect;
 }

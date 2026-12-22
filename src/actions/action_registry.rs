@@ -1,5 +1,6 @@
 //! Ordered registry that evaluates and dispatches contextual selection actions.
 
+use crate::actions::ask_assistant_action::AskAssistantAction;
 use crate::actions::change_case_action::ChangeCaseAction;
 use crate::actions::clean_whitespace_action::CleanWhitespaceAction;
 use crate::actions::color_preview_action::ColorPreviewAction;
@@ -9,7 +10,9 @@ use crate::actions::math_evaluation_action::MathEvaluationAction;
 use crate::actions::open_settings_action::OpenSettingsAction;
 use crate::actions::open_target_action::OpenTargetAction;
 use crate::actions::paste_text_action::PasteTextAction;
-use crate::actions::selection_action::{ActionDescriptor, ActionEffect, SelectionAction};
+use crate::actions::selection_action::{
+    ActionDescriptor, ActionEffect, ActionEnvironment, SelectionAction,
+};
 use crate::actions::translate_action::TranslateAction;
 use crate::actions::web_search_action::WebSearchAction;
 use crate::constants::action_constants::ACTION_ID_MESSAGE;
@@ -72,6 +75,7 @@ impl ActionRegistry {
         registry.register(Box::new(CleanWhitespaceAction));
         registry.register(Box::new(TranslateAction));
         registry.register(Box::new(WebSearchAction));
+        registry.register(Box::new(AskAssistantAction));
         registry.register(Box::new(OpenSettingsAction));
         registry
     }
@@ -115,7 +119,7 @@ impl ActionRegistry {
     pub fn evaluate_for_selection(
         &self,
         context: &SelectionContext,
-        text: &UiText,
+        environment: &ActionEnvironment,
         action_order: &[String],
         is_action_enabled: impl Fn(&str) -> bool,
     ) -> Vec<EvaluatedActionItem> {
@@ -127,7 +131,7 @@ impl ActionRegistry {
             if !action.is_permanent() && !is_action_enabled(action.identifier()) {
                 continue;
             }
-            if let Some(descriptor) = action.evaluate(context, text) {
+            if let Some(descriptor) = action.evaluate(context, environment) {
                 let evaluated_item = EvaluatedActionItem {
                     registry_index: index,
                     descriptor,
@@ -159,11 +163,11 @@ impl ActionRegistry {
         &self,
         registry_index: usize,
         context: &SelectionContext,
-        text: &UiText,
+        environment: &ActionEnvironment,
     ) -> ActionEffect {
         self.registered_actions
             .get(registry_index)
-            .map_or(ActionEffect::None, |action| action.execute(context, text))
+            .map_or(ActionEffect::None, |action| action.execute(context, environment))
     }
 }
 
@@ -179,13 +183,17 @@ mod tests {
     use crate::localization::english::ENGLISH;
     use crate::localization::turkish::TURKISH;
 
+    fn environment() -> ActionEnvironment {
+        ActionEnvironment::with_text(&ENGLISH)
+    }
+
     #[test]
     fn contextual_actions_precede_universal_actions_with_separator() {
         let registry = ActionRegistry::with_default_actions();
         let context = SelectionContext::try_new("100 + 25".to_string(), PhysicalPoint::new(0, 0))
             .expect("valid selection");
 
-        let items = registry.evaluate_for_selection(&context, &ENGLISH, &[], |_| true);
+        let items = registry.evaluate_for_selection(&context, &environment(), &[], |_| true);
         assert_eq!(items[0].descriptor.action_identifier, ACTION_ID_MATH_EVALUATION);
         assert!(items[0].descriptor.show_trailing_separator);
         assert!(
@@ -207,7 +215,8 @@ mod tests {
         registry.register(Box::new(CopyTextAction));
         let context = SelectionContext::try_new("hello".to_string(), PhysicalPoint::new(0, 0))
             .expect("valid selection");
-        assert_eq!(registry.evaluate_for_selection(&context, &ENGLISH, &[], |_| true).len(), 1);
+        let items = registry.evaluate_for_selection(&context, &environment(), &[], |_| true);
+        assert_eq!(items.len(), 1);
     }
 
     fn identifiers_for(
@@ -218,7 +227,7 @@ mod tests {
             .expect("valid selection")
             .with_editability(editability);
         ActionRegistry::with_default_actions()
-            .evaluate_for_selection(&context, &ENGLISH, &[], is_enabled)
+            .evaluate_for_selection(&context, &environment(), &[], is_enabled)
             .iter()
             .map(|item| item.descriptor.action_identifier)
             .collect()
@@ -273,7 +282,7 @@ mod tests {
         let order = [ACTION_ID_COPY_TEXT, "removed_action", ACTION_ID_MATH_EVALUATION]
             .map(str::to_string);
 
-        let items = registry.evaluate_for_selection(&context, &ENGLISH, &order, |_| true);
+        let items = registry.evaluate_for_selection(&context, &environment(), &order, |_| true);
         assert_eq!(items[0].descriptor.action_identifier, ACTION_ID_COPY_TEXT);
         assert_eq!(items[1].descriptor.action_identifier, ACTION_ID_MATH_EVALUATION);
         assert!(items[0].descriptor.show_trailing_separator);
@@ -294,7 +303,8 @@ mod tests {
             .expect("valid selection");
         let registry = ActionRegistry::with_default_actions();
         for text in [&ENGLISH, &TURKISH] {
-            let items = registry.evaluate_for_selection(&context, text, &[], |_| true);
+            let environment = ActionEnvironment::with_text(text);
+            let items = registry.evaluate_for_selection(&context, &environment, &[], |_| true);
             assert_eq!(items[0].descriptor.tooltip, text.tooltip_cut);
         }
     }
@@ -307,12 +317,15 @@ mod tests {
                 .with_editability(editability)
         };
         let registry = ActionRegistry::with_default_actions();
+        let effect_for = |editability| {
+            registry.execute_by_registry_index(0, &context(editability), &environment())
+        };
         assert_eq!(
-            registry.execute_by_registry_index(0, &context(SelectionEditability::Editable), &ENGLISH),
+            effect_for(SelectionEditability::Editable),
             ActionEffect::ReplaceSelection(" 125 ".to_string())
         );
         assert_eq!(
-            registry.execute_by_registry_index(0, &context(SelectionEditability::ReadOnly), &ENGLISH),
+            effect_for(SelectionEditability::ReadOnly),
             ActionEffect::CopyText("125".to_string())
         );
     }

@@ -1,6 +1,8 @@
 //! Opens the settings window from the right end of the bar.
 
-use crate::actions::selection_action::{ActionDescriptor, ActionEffect, SelectionAction};
+use crate::actions::selection_action::{
+    ActionDescriptor, ActionEffect, ActionEnvironment, SelectionAction,
+};
 use crate::constants::action_constants::ACTION_ID_OPEN_SETTINGS;
 use crate::constants::theme_palette::GLYPH_SETTINGS;
 use crate::domain::selection_context::SelectionContext;
@@ -25,15 +27,23 @@ impl SelectionAction for OpenSettingsAction {
         true
     }
 
-    fn evaluate(&self, _context: &SelectionContext, text: &UiText) -> Option<ActionDescriptor> {
+    fn evaluate(
+        &self,
+        _context: &SelectionContext,
+        environment: &ActionEnvironment,
+    ) -> Option<ActionDescriptor> {
         Some(ActionDescriptor::icon_only(
             ACTION_ID_OPEN_SETTINGS,
-            text.label_settings,
+            environment.text.label_settings,
             GLYPH_SETTINGS,
         ))
     }
 
-    fn execute(&self, _context: &SelectionContext, _text: &UiText) -> ActionEffect {
+    fn execute(
+        &self,
+        _context: &SelectionContext,
+        _environment: &ActionEnvironment,
+    ) -> ActionEffect {
         ActionEffect::OpenSettings
     }
 }

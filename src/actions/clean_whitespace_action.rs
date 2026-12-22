@@ -1,6 +1,8 @@
 //! Joins broken lines and collapses repeated spaces, e.g. in text copied from a PDF.
 
-use crate::actions::selection_action::{ActionDescriptor, ActionEffect, SelectionAction};
+use crate::actions::selection_action::{
+    ActionDescriptor, ActionEffect, ActionEnvironment, SelectionAction,
+};
 use crate::constants::action_constants::ACTION_ID_CLEAN_WHITESPACE;
 use crate::constants::theme_palette::GLYPH_CLEAN_WHITESPACE;
 use crate::domain::selection_context::SelectionContext;
@@ -31,17 +33,25 @@ impl SelectionAction for CleanWhitespaceAction {
         GLYPH_CLEAN_WHITESPACE
     }
 
-    fn evaluate(&self, context: &SelectionContext, text: &UiText) -> Option<ActionDescriptor> {
+    fn evaluate(
+        &self,
+        context: &SelectionContext,
+        environment: &ActionEnvironment,
+    ) -> Option<ActionDescriptor> {
         Self::has_irregular_whitespace(context.trimmed_text()).then(|| {
             ActionDescriptor::icon_only(
                 ACTION_ID_CLEAN_WHITESPACE,
-                text.tooltip_clean_whitespace,
+                environment.text.tooltip_clean_whitespace,
                 GLYPH_CLEAN_WHITESPACE,
             )
         })
     }
 
-    fn execute(&self, context: &SelectionContext, _text: &UiText) -> ActionEffect {
+    fn execute(
+        &self,
+        context: &SelectionContext,
+        _environment: &ActionEnvironment,
+    ) -> ActionEffect {
         ActionEffect::replace_or_copy(context, &Self::collapse_whitespace(context.trimmed_text()))
     }
 }
@@ -56,17 +66,21 @@ mod tests {
         SelectionContext::try_new(text.to_string(), PhysicalPoint::new(0, 0)).expect("valid text")
     }
 
+    fn environment() -> ActionEnvironment {
+        ActionEnvironment::with_text(&ENGLISH)
+    }
+
     #[test]
     fn collapses_line_breaks_tabs_and_repeated_spaces() {
         assert_eq!(
-            CleanWhitespaceAction.execute(&context("hello   \n\t  world"), &ENGLISH),
+            CleanWhitespaceAction.execute(&context("hello   \n\t  world"), &environment()),
             ActionEffect::ReplaceSelection("hello world".to_string())
         );
     }
 
     #[test]
     fn is_offered_only_when_there_is_something_to_clean() {
-        assert!(CleanWhitespaceAction.evaluate(&context("two  spaces"), &ENGLISH).is_some());
-        assert!(CleanWhitespaceAction.evaluate(&context("clean text\r\n"), &ENGLISH).is_none());
+        assert!(CleanWhitespaceAction.evaluate(&context("two  spaces"), &environment()).is_some());
+        assert!(CleanWhitespaceAction.evaluate(&context("clean text\r\n"), &environment()).is_none());
     }
 }

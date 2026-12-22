@@ -1,7 +1,9 @@
 //! Recognizes CSS/hex color literals (`#RGB`, `#RRGGBB`, `rgb(r, g, b)`),
 //! renders a live color swatch inside the pill, and copies the converted format.
 
-use crate::actions::selection_action::{ActionDescriptor, ActionEffect, SelectionAction};
+use crate::actions::selection_action::{
+    ActionDescriptor, ActionEffect, ActionEnvironment, SelectionAction,
+};
 use crate::constants::action_constants::{
     ACTION_ID_COLOR_PREVIEW, HEX_COLOR_PREFIX, RGB_FUNCTION_PREFIX, RGBA_FUNCTION_PREFIX,
 };
@@ -97,17 +99,25 @@ impl SelectionAction for ColorPreviewAction {
         true
     }
 
-    fn evaluate(&self, context: &SelectionContext, text: &UiText) -> Option<ActionDescriptor> {
+    fn evaluate(
+        &self,
+        context: &SelectionContext,
+        environment: &ActionEnvironment,
+    ) -> Option<ActionDescriptor> {
         let parsed = Self::parse_color_literal(context.trimmed_text())?;
         Some(ActionDescriptor::swatch_with_label(
             ACTION_ID_COLOR_PREVIEW,
-            text.tooltip_copy_color,
+            environment.text.tooltip_copy_color,
             parsed.swatch_color,
             parsed.complementary_representation,
         ))
     }
 
-    fn execute(&self, context: &SelectionContext, _text: &UiText) -> ActionEffect {
+    fn execute(
+        &self,
+        context: &SelectionContext,
+        _environment: &ActionEnvironment,
+    ) -> ActionEffect {
         Self::parse_color_literal(context.trimmed_text())
             .map_or(ActionEffect::None, |parsed| {
                 ActionEffect::CopyText(parsed.complementary_representation)

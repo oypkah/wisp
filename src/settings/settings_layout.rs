@@ -2,27 +2,26 @@
 
 use crate::actions::action_registry::ActionSummary;
 use crate::constants::theme_palette::{ACCENT_PRESETS, GLYPH_APPLICATION, RgbaColor};
+use crate::domain::ai_assistant::AiAssistant;
 use crate::domain::geometry::{LogicalPoint, LogicalRect};
 use crate::domain::keyboard_shortcut::KeyboardShortcut;
 use crate::localization::ui_language::LanguagePreference;
 use crate::localization::ui_text::UiText;
+use crate::rendering::form_controls::{choice_area, control_bounds, split_evenly};
 use crate::settings::user_settings::{AccentPreference, ThemePreference, UserSettings};
 
-pub const WINDOW_WIDTH_DIP: f32 = 420.0;
+pub const WINDOW_WIDTH_DIP: f32 = 460.0;
 const OUTER_PADDING_DIP: f32 = 18.0;
 const SECTION_TITLE_HEIGHT_DIP: f32 = 28.0;
 const SECTION_GAP_DIP: f32 = 12.0;
-const ROW_HEIGHT_DIP: f32 = 38.0;
+/// Rows with a boxed control need more space than the rows of a list.
+const SETTING_ROW_HEIGHT_DIP: f32 = 46.0;
+const LIST_ROW_HEIGHT_DIP: f32 = 36.0;
 const ROW_PADDING_DIP: f32 = 14.0;
 const GRIP_WIDTH_DIP: f32 = 20.0;
 const ACTION_LABEL_INDENT_DIP: f32 = 12.0;
-const SEGMENT_WIDTH_DIP: f32 = 68.0;
-const SEGMENT_HEIGHT_DIP: f32 = 26.0;
-const SWATCH_WIDTH_DIP: f32 = 22.0;
+const SWATCH_WIDTH_DIP: f32 = 19.0;
 const SWATCH_GROUP_GAP_DIP: f32 = 6.0;
-const DROPDOWN_WIDTH_DIP: f32 = 232.0;
-const DROPDOWN_HEIGHT_DIP: f32 = 28.0;
-const SHORTCUT_FIELD_WIDTH_DIP: f32 = 190.0;
 const REMOVE_BUTTON_SIZE_DIP: f32 = 26.0;
 const ADD_BUTTON_WIDTH_DIP: f32 = 190.0;
 const ADD_BUTTON_HEIGHT_DIP: f32 = 30.0;
@@ -31,6 +30,7 @@ const ADD_BUTTON_HEIGHT_DIP: f32 = 30.0;
 pub enum SettingsCommand {
     ToggleStartup,
     RecordShortcut,
+    SelectAssistant(AiAssistant),
     ChooseLanguage,
     SelectTheme(ThemePreference),
     SelectAccent(AccentPreference),
@@ -67,6 +67,8 @@ pub enum ElementVisual {
     DragGrip,
     Dropdown(String),
     ShortcutField { text: String, is_recording: bool },
+    /// Surrounds choices that belong together.
+    ChoiceBox,
     Segment { text: &'static str, is_selected: bool },
     /// Without a color, it offers to pick one.
     Swatch { color: Option<RgbaColor>, is_selected: bool },
@@ -97,24 +99,32 @@ impl SettingsLayout {
     ) -> Self {
         let mut builder = LayoutBuilder::new(text);
 
-        builder.begin_section(text.settings_section_general, 5);
+        builder.begin_section(text.settings_section_general, 3, SETTING_ROW_HEIGHT_DIP);
         builder.add_toggle_row(
             text.settings_start_with_windows,
             starts_with_windows,
             SettingsCommand::ToggleStartup,
         );
         builder.add_shortcut_row(settings.screen_text_shortcut, shortcut_field_state);
+        builder.add_assistant_row(settings.assistant);
+
+        builder.begin_section(text.settings_section_appearance, 3, SETTING_ROW_HEIGHT_DIP);
         builder.add_language_row(settings.language);
         builder.add_theme_row(settings.theme);
         builder.add_accent_row(settings.accent);
 
-        builder.begin_section(text.settings_section_buttons, actions.len());
+        builder.begin_section(text.settings_section_buttons, actions.len(), LIST_ROW_HEIGHT_DIP);
         for action in actions {
             builder.add_action_row(action, settings.is_action_enabled(action.identifier));
         }
 
         let excluded = settings.excluded_applications();
-        builder.begin_section(text.settings_section_excluded, excluded.len().max(1));
+        let excluded_row_count = excluded.len().max(1);
+        builder.begin_section(
+            text.settings_section_excluded,
+            excluded_row_count,
+            LIST_ROW_HEIGHT_DIP,
+        );
         if excluded.is_empty() {
             let row = builder.next_row();
             let hint = ElementVisual::Hint(text.settings_no_excluded_applications);
@@ -179,6 +189,8 @@ struct LayoutBuilder {
     text: &'static UiText,
     elements: Vec<SettingsElement>,
     cursor_y_dip: f32,
+    /// Belongs to the section begun last.
+    row_height_dip: f32,
 }
 
 impl LayoutBuilder {
@@ -187,6 +199,7 @@ impl LayoutBuilder {
             text,
             elements: Vec::new(),
             cursor_y_dip: 0.0,
+            row_height_dip: LIST_ROW_HEIGHT_DIP,
         }
     }
 
@@ -203,7 +216,7 @@ impl LayoutBuilder {
         });
     }
 
-    fn begin_section(&mut self, title: &'static str, row_count: usize) {
+    fn begin_section(&mut self, title: &'static str, row_count: usize, row_height_dip: f32) {
         self.cursor_y_dip += SECTION_GAP_DIP;
         let width = WINDOW_WIDTH_DIP - 2.0 * OUTER_PADDING_DIP;
         let title_bounds = LogicalRect::new(
@@ -215,7 +228,8 @@ impl LayoutBuilder {
         self.add(title_bounds, ElementVisual::SectionTitle(title), None);
         self.cursor_y_dip += SECTION_TITLE_HEIGHT_DIP;
 
-        let card_height = ROW_HEIGHT_DIP * row_count as f32;
+        self.row_height_dip = row_height_dip;
+        let card_height = row_height_dip * row_count as f32;
         let card_bounds =
             LogicalRect::new(OUTER_PADDING_DIP, self.cursor_y_dip, width, card_height);
         self.add(card_bounds, ElementVisual::Card, None);
@@ -226,10 +240,17 @@ impl LayoutBuilder {
             OUTER_PADDING_DIP,
             self.cursor_y_dip,
             WINDOW_WIDTH_DIP - 2.0 * OUTER_PADDING_DIP,
-            ROW_HEIGHT_DIP,
+            self.row_height_dip,
         );
-        self.cursor_y_dip += ROW_HEIGHT_DIP;
+        self.cursor_y_dip += self.row_height_dip;
         row
+    }
+
+    /// Adds a row with a label and returns the place of its control.
+    fn add_setting_row(&mut self, label: &str) -> LogicalRect {
+        let row = self.next_row();
+        self.add_label(row, None, label);
+        control_bounds(row, row.right() - ROW_PADDING_DIP)
     }
 
     fn add_label(&mut self, row: LogicalRect, glyph: Option<char>, text: &str) {
@@ -265,14 +286,7 @@ impl LayoutBuilder {
     }
 
     fn add_shortcut_row(&mut self, shortcut: KeyboardShortcut, state: ShortcutFieldState) {
-        let row = self.next_row();
-        self.add_label(row, None, self.text.label_read_screen_text);
-        let bounds = LogicalRect::new(
-            row.right() - ROW_PADDING_DIP - SHORTCUT_FIELD_WIDTH_DIP,
-            row.y + (row.height - DROPDOWN_HEIGHT_DIP) * 0.5,
-            SHORTCUT_FIELD_WIDTH_DIP,
-            DROPDOWN_HEIGHT_DIP,
-        );
+        let bounds = self.add_setting_row(self.text.label_read_screen_text);
         let visual = ElementVisual::ShortcutField {
             text: match state {
                 ShortcutFieldState::Idle => shortcut.to_string(),
@@ -285,14 +299,7 @@ impl LayoutBuilder {
     }
 
     fn add_language_row(&mut self, preference: LanguagePreference) {
-        let row = self.next_row();
-        self.add_label(row, None, self.text.settings_language);
-        let bounds = LogicalRect::new(
-            row.right() - ROW_PADDING_DIP - DROPDOWN_WIDTH_DIP,
-            row.y + (row.height - DROPDOWN_HEIGHT_DIP) * 0.5,
-            DROPDOWN_WIDTH_DIP,
-            DROPDOWN_HEIGHT_DIP,
-        );
+        let bounds = self.add_setting_row(self.text.settings_language);
         let language_name = self.text.language_name;
         let chosen = match preference {
             LanguagePreference::System => {
@@ -304,34 +311,42 @@ impl LayoutBuilder {
         self.add(bounds, visual, Some(SettingsCommand::ChooseLanguage));
     }
 
+    /// Each option consists of its text, whether it is selected, and its command.
+    fn add_segments_row<const COUNT: usize>(
+        &mut self,
+        label: &str,
+        options: [(&'static str, bool, SettingsCommand); COUNT],
+    ) {
+        let control = self.add_setting_row(label);
+        self.add(control, ElementVisual::ChoiceBox, None);
+        let places = split_evenly::<COUNT>(choice_area(control));
+        for ((text, is_selected, command), bounds) in options.into_iter().zip(places) {
+            self.add(bounds, ElementVisual::Segment { text, is_selected }, Some(command));
+        }
+    }
+
+    fn add_assistant_row(&mut self, selected: AiAssistant) {
+        let options = AiAssistant::ALL.map(|assistant| {
+            let command = SettingsCommand::SelectAssistant(assistant);
+            (assistant.display_name(), assistant == selected, command)
+        });
+        self.add_segments_row(self.text.settings_assistant, options);
+    }
+
     fn add_theme_row(&mut self, selected: ThemePreference) {
-        let row = self.next_row();
-        self.add_label(row, None, self.text.settings_theme);
         let options = [
             (self.text.settings_theme_system, ThemePreference::System),
             (self.text.settings_theme_light, ThemePreference::Light),
             (self.text.settings_theme_dark, ThemePreference::Dark),
-        ];
-        let first_x =
-            row.right() - ROW_PADDING_DIP - SEGMENT_WIDTH_DIP * options.len() as f32;
-        for (index, (text, preference)) in options.into_iter().enumerate() {
-            let bounds = LogicalRect::new(
-                first_x + SEGMENT_WIDTH_DIP * index as f32,
-                row.y + (row.height - SEGMENT_HEIGHT_DIP) * 0.5,
-                SEGMENT_WIDTH_DIP,
-                SEGMENT_HEIGHT_DIP,
-            );
-            let visual = ElementVisual::Segment {
-                text,
-                is_selected: preference == selected,
-            };
-            self.add(bounds, visual, Some(SettingsCommand::SelectTheme(preference)));
-        }
+        ]
+        .map(|(text, theme)| (text, theme == selected, SettingsCommand::SelectTheme(theme)));
+        self.add_segments_row(self.text.settings_theme, options);
     }
 
     fn add_accent_row(&mut self, selected: AccentPreference) {
-        let row = self.next_row();
-        self.add_label(row, None, self.text.settings_accent);
+        let control = self.add_setting_row(self.text.settings_accent);
+        self.add(control, ElementVisual::ChoiceBox, None);
+        let area = choice_area(control);
 
         let presets = ACCENT_PRESETS.map(AccentPreference::Fixed);
         let custom_color = match selected {
@@ -339,14 +354,9 @@ impl LayoutBuilder {
             _ => None,
         };
         let swatch_count = presets.len() + 1;
-        let first_swatch_x =
-            row.right() - ROW_PADDING_DIP - SWATCH_WIDTH_DIP * swatch_count as f32;
-        let segment_bounds = LogicalRect::new(
-            first_swatch_x - SWATCH_GROUP_GAP_DIP - SEGMENT_WIDTH_DIP,
-            row.y + (row.height - SEGMENT_HEIGHT_DIP) * 0.5,
-            SEGMENT_WIDTH_DIP,
-            SEGMENT_HEIGHT_DIP,
-        );
+        let first_swatch_x = area.right() - SWATCH_WIDTH_DIP * swatch_count as f32;
+        let segment_width = first_swatch_x - SWATCH_GROUP_GAP_DIP - area.x;
+        let segment_bounds = LogicalRect::new(area.x, area.y, segment_width, area.height);
         let segment = ElementVisual::Segment {
             text: self.text.settings_theme_system,
             is_selected: selected == AccentPreference::System,
@@ -372,9 +382,9 @@ impl LayoutBuilder {
         for (index, (visual, command)) in swatches.enumerate() {
             let bounds = LogicalRect::new(
                 first_swatch_x + SWATCH_WIDTH_DIP * index as f32,
-                segment_bounds.y,
+                area.y,
                 SWATCH_WIDTH_DIP,
-                SEGMENT_HEIGHT_DIP,
+                area.height,
             );
             self.add(bounds, visual, Some(command));
         }
@@ -450,6 +460,7 @@ mod tests {
         for command in [
             SettingsCommand::ToggleStartup,
             SettingsCommand::RecordShortcut,
+            SettingsCommand::SelectAssistant(AiAssistant::Claude),
             SettingsCommand::ChooseLanguage,
             SettingsCommand::SelectTheme(ThemePreference::Dark),
             SettingsCommand::SelectAccent(AccentPreference::System),

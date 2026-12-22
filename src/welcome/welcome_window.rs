@@ -35,6 +35,7 @@ use crate::constants::window_identifiers::{
     OVERLAY_WINDOW_TITLE, PICTURE_PRACTICE_TEXT, PRACTICE_TEXT, WELCOME_WINDOW_CLASS_NAME,
     WM_APP_PRACTICE_SUCCEEDED, WM_APP_SCREEN_TEXT_PRACTICE_SUCCEEDED,
 };
+use crate::domain::ai_assistant::AiAssistant;
 use crate::domain::geometry::{LogicalPoint, LogicalRect, PhysicalPoint};
 use crate::domain::keyboard_shortcut::KeyboardShortcut;
 use crate::localization::ui_text::{SHORTCUT_PLACEHOLDER, UiText};
@@ -46,12 +47,15 @@ use crate::platform::native_window::{
 use crate::platform::system_theme::{is_dark_theme_active, resolve_theme_colors};
 use crate::platform::user_locale::resolve_ui_text;
 use crate::rendering::direct2d_canvas::{Direct2dCanvas, TextAlignment};
+use crate::rendering::form_controls::{
+    choice_area, control_bounds, draw_control_box, draw_segment, split_evenly,
+};
 use crate::rendering::graphics_device::DrawingFactories;
 use crate::rendering::window_painter::WindowPainter;
 use crate::settings::settings_store::SettingsStore;
 
 const WINDOW_WIDTH_DIP: f32 = 420.0;
-const WINDOW_HEIGHT_DIP: f32 = 470.0;
+const WINDOW_HEIGHT_DIP: f32 = 526.0;
 const HEADER_ICON_BOUNDS: LogicalRect = LogicalRect::new(24.0, 22.0, 36.0, 36.0);
 const TITLE_BOUNDS: LogicalRect = LogicalRect::new(72.0, 18.0, 324.0, 24.0);
 const SUBTITLE_BOUNDS: LogicalRect = LogicalRect::new(72.0, 41.0, 324.0, 20.0);
@@ -65,9 +69,12 @@ const PICTURE_SUN_BOUNDS: LogicalRect = LogicalRect::new(148.0, 246.0, 18.0, 18.
 const PICTURE_MEADOW_BOUNDS: LogicalRect = LogicalRect::new(36.0, 304.0, 140.0, 22.0);
 const PICTURE_TEXT_BOUNDS: LogicalRect = LogicalRect::new(36.0, 264.0, 140.0, 32.0);
 const PICTURE_HINT_BOUNDS: LogicalRect = LogicalRect::new(190.0, 238.0, 196.0, 88.0);
-const LOCATION_ICON_BOUNDS: LogicalRect = LogicalRect::new(24.0, 367.0, 24.0, 24.0);
-const LOCATION_BOUNDS: LogicalRect = LogicalRect::new(60.0, 350.0, 336.0, 58.0);
-const BUTTON_BOUNDS: LogicalRect = LogicalRect::new(276.0, 418.0, 120.0, 32.0);
+const ASSISTANT_CARD_BOUNDS: LogicalRect = LogicalRect::new(24.0, 350.0, 372.0, 44.0);
+const ASSISTANT_LABEL_BOUNDS: LogicalRect = LogicalRect::new(36.0, 350.0, 116.0, 44.0);
+const ASSISTANT_CONTROL_RIGHT_DIP: f32 = 388.0;
+const LOCATION_ICON_BOUNDS: LogicalRect = LogicalRect::new(24.0, 423.0, 24.0, 24.0);
+const LOCATION_BOUNDS: LogicalRect = LogicalRect::new(60.0, 406.0, 336.0, 58.0);
+const BUTTON_BOUNDS: LogicalRect = LogicalRect::new(276.0, 474.0, 120.0, 32.0);
 const TITLE_FONT_SIZE_DIP: f32 = 17.0;
 const PRACTICE_FONT_SIZE_DIP: f32 = 22.0;
 const TEXT_FONT_SIZE_DIP: f32 = 13.0;
@@ -81,6 +88,12 @@ const ICON_CONTROL_STYLE: WINDOW_STYLE = WINDOW_STYLE(0x3);
 const PRACTICE_CONTROL_STYLE: WINDOW_STYLE = WINDOW_STYLE((ES_CENTER | ES_READONLY) as u32);
 const WELCOME_WINDOW_STYLE: WINDOW_STYLE =
     WINDOW_STYLE(WS_CAPTION.0 | WS_SYSMENU.0 | WS_CLIPCHILDREN.0);
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum WelcomeCommand {
+    SelectAssistant(AiAssistant),
+    Close,
+}
 
 struct IconControl {
     control: HWND,
@@ -98,7 +111,7 @@ pub struct WelcomeWindow {
     painter: WindowPainter,
     factories: DrawingFactories,
     store: Rc<SettingsStore>,
-    is_button_hovered: bool,
+    hovered_command: Option<WelcomeCommand>,
     has_practiced: bool,
     has_read_screen_text: bool,
 }
@@ -135,7 +148,7 @@ impl WelcomeWindow {
                 painter: WindowPainter::new(window),
                 factories,
                 store,
-                is_button_hovered: false,
+                hovered_command: None,
                 has_practiced: false,
                 has_read_screen_text: false,
             };
@@ -154,8 +167,8 @@ impl WelcomeWindow {
     }
 
     /// Whether a gesture that ended at `point` can have selected the practice text.
-    /// Moving the window by its title bar cannot, and neither can dragging over the
-    /// picture, which needs the shortcut.
+    /// Moving the window by its title bar cannot, and neither can the picture, which
+    /// needs the shortcut, or a double-click on the choices below it.
     pub fn is_practice_gesture(
         welcome_window: HWND,
         source_window: HWND,
@@ -175,6 +188,7 @@ impl WelcomeWindow {
             && (0..width).contains(&client_point.x)
             && (0..height).contains(&client_point.y)
             && !PICTURE_CARD_BOUNDS.contains(logical_point)
+            && !ASSISTANT_CARD_BOUNDS.contains(logical_point)
     }
 
     fn ui_text(&self) -> &'static UiText {
@@ -230,21 +244,27 @@ impl WelcomeWindow {
         place(self.practice_control, PRACTICE_BOUNDS);
     }
 
-    fn is_button_at(&self, lparam: LPARAM) -> bool {
+    fn command_at(&self, lparam: LPARAM) -> Option<WelcomeCommand> {
         let x = i32::from(lparam.0 as u16 as i16);
         let y = i32::from((lparam.0 >> 16) as u16 as i16);
-        BUTTON_BOUNDS.contains(to_logical_point(self.window, x, y))
+        let point = to_logical_point(self.window, x, y);
+        if BUTTON_BOUNDS.contains(point) {
+            return Some(WelcomeCommand::Close);
+        }
+        assistant_choices()
+            .find(|(_, bounds)| bounds.contains(point))
+            .map(|(assistant, _)| WelcomeCommand::SelectAssistant(assistant))
     }
 
-    fn set_button_hovered(&mut self, is_hovered: bool) {
-        if is_hovered != self.is_button_hovered {
-            self.is_button_hovered = is_hovered;
+    fn set_hovered_command(&mut self, command: Option<WelcomeCommand>) {
+        if command != self.hovered_command {
+            self.hovered_command = command;
             request_redraw(self.window);
         }
     }
 
     fn on_mouse_moved(&mut self, lparam: LPARAM) {
-        self.set_button_hovered(self.is_button_at(lparam));
+        self.set_hovered_command(self.command_at(lparam));
         let mut track_request = TRACKMOUSEEVENT {
             cbSize: size_of::<TRACKMOUSEEVENT>() as u32,
             dwFlags: TME_LEAVE,
@@ -292,12 +312,15 @@ impl WelcomeWindow {
                 let _ = SetFocus(Some(self.practice_control));
             },
             WM_MOUSEMOVE => self.on_mouse_moved(lparam),
-            WM_MOUSELEAVE => self.set_button_hovered(false),
-            WM_LBUTTONUP => {
-                if self.is_button_at(lparam) {
-                    request_close(self.window);
+            WM_MOUSELEAVE => self.set_hovered_command(None),
+            WM_LBUTTONUP => match self.command_at(lparam) {
+                Some(WelcomeCommand::SelectAssistant(assistant)) => {
+                    self.store.update(|settings| settings.assistant = assistant);
+                    request_redraw(self.window);
                 }
-            }
+                Some(WelcomeCommand::Close) => request_close(self.window),
+                None => {}
+            },
             WM_APP_PRACTICE_SUCCEEDED => {
                 self.has_practiced = true;
                 request_redraw(self.window);
@@ -340,7 +363,8 @@ impl WelcomeWindow {
             let shortcut = self.store.current().screen_text_shortcut;
             (screen_text_hint(text, shortcut), colors.secondary_text)
         };
-        let is_button_hovered = self.is_button_hovered;
+        let selected_assistant = self.store.current().assistant;
+        let hovered_command = self.hovered_command;
         self.painter
             .paint(&self.factories, 0.0, colors.window_background, |canvas| {
                 canvas.draw_text(
@@ -384,6 +408,31 @@ impl WelcomeWindow {
                     TEXT_FONT_SIZE_DIP,
                     picture_hint_color,
                 );
+                canvas.fill_rounded_rectangle(
+                    ASSISTANT_CARD_BOUNDS,
+                    CARD_CORNER_RADIUS_DIP,
+                    colors.card_background,
+                );
+                canvas.draw_text(
+                    text.settings_assistant,
+                    ASSISTANT_LABEL_BOUNDS,
+                    TEXT_FONT_SIZE_DIP,
+                    false,
+                    colors.primary_text,
+                    TextAlignment::Leading,
+                );
+                draw_control_box(canvas, assistant_control_bounds(), false, &colors);
+                for (assistant, bounds) in assistant_choices() {
+                    draw_segment(
+                        canvas,
+                        bounds,
+                        assistant.display_name(),
+                        TEXT_FONT_SIZE_DIP,
+                        assistant == selected_assistant,
+                        hovered_command == Some(WelcomeCommand::SelectAssistant(assistant)),
+                        &colors,
+                    );
+                }
                 canvas.draw_wrapped_text(
                     text.welcome_location,
                     LOCATION_BOUNDS,
@@ -395,7 +444,7 @@ impl WelcomeWindow {
                     BUTTON_CORNER_RADIUS_DIP,
                     colors.accent,
                 );
-                if is_button_hovered {
+                if hovered_command == Some(WelcomeCommand::Close) {
                     canvas.fill_rounded_rectangle(
                         BUTTON_BOUNDS,
                         BUTTON_CORNER_RADIUS_DIP,
@@ -431,6 +480,16 @@ fn to_logical_point(window: HWND, x_px: i32, y_px: i32) -> LogicalPoint {
         scale.physical_to_logical_length(x_px),
         scale.physical_to_logical_length(y_px),
     )
+}
+
+fn assistant_control_bounds() -> LogicalRect {
+    control_bounds(ASSISTANT_CARD_BOUNDS, ASSISTANT_CONTROL_RIGHT_DIP)
+}
+
+fn assistant_choices() -> impl Iterator<Item = (AiAssistant, LogicalRect)> {
+    let places: [LogicalRect; AiAssistant::ALL.len()] =
+        split_evenly(choice_area(assistant_control_bounds()));
+    AiAssistant::ALL.into_iter().zip(places)
 }
 
 fn screen_text_hint(text: &UiText, shortcut: KeyboardShortcut) -> String {
@@ -640,6 +699,7 @@ mod tests {
                 (text.welcome_subtitle, SUBTITLE_BOUNDS, TEXT_FONT_SIZE_DIP, false),
                 (text.welcome_practice_hint, HINT_BOUNDS, TEXT_FONT_SIZE_DIP, false),
                 (text.welcome_practice_done, HINT_BOUNDS, TEXT_FONT_SIZE_DIP, false),
+                (text.settings_assistant, ASSISTANT_LABEL_BOUNDS, TEXT_FONT_SIZE_DIP, false),
                 (text.welcome_close, BUTTON_BOUNDS, TEXT_FONT_SIZE_DIP, false),
             ] {
                 let width =

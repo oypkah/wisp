@@ -30,6 +30,10 @@ pub struct UiText {
     pub tooltip_clean_whitespace: &'static str,
     pub tooltip_translate: &'static str,
     pub tooltip_web_search: &'static str,
+    pub tooltip_ask_chatgpt: &'static str,
+    /// Gemini takes no text from Wisp, so the user pastes it there.
+    pub tooltip_open_gemini: &'static str,
+    pub tooltip_ask_claude: &'static str,
     pub tooltip_open_link: &'static str,
     pub tooltip_reveal_path: &'static str,
     pub tooltip_copy_color: &'static str,
@@ -40,8 +44,11 @@ pub struct UiText {
     pub settings_label_math: &'static str,
     pub settings_label_color: &'static str,
     pub settings_label_open: &'static str,
+    /// The button for whichever assistant is chosen.
+    pub settings_label_ask_assistant: &'static str,
     pub settings_window_title: &'static str,
     pub settings_section_general: &'static str,
+    pub settings_section_appearance: &'static str,
     pub settings_section_buttons: &'static str,
     pub settings_section_excluded: &'static str,
     pub settings_start_with_windows: &'static str,
@@ -49,6 +56,8 @@ pub struct UiText {
     pub settings_shortcut_prompt: &'static str,
     /// The keys would get in the way of typing.
     pub settings_shortcut_rejected: &'static str,
+    /// Names the choice between the AI chats, also in the welcome window.
+    pub settings_assistant: &'static str,
     pub settings_theme: &'static str,
     pub settings_theme_system: &'static str,
     pub settings_theme_light: &'static str,

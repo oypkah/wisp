@@ -1,5 +1,6 @@
 //! Pure domain types and geometric primitives independent of Win32 handles.
 
+pub mod ai_assistant;
 pub mod bubble_shape;
 pub mod color_contrast;
 pub mod geometry;

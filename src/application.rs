@@ -12,7 +12,7 @@ use windows::Win32::UI::WindowsAndMessaging::{
 use windows::core::Result;
 
 use crate::actions::action_registry::{ActionRegistry, EvaluatedActionItem};
-use crate::actions::selection_action::ActionEffect;
+use crate::actions::selection_action::{ActionEffect, ActionEnvironment};
 use crate::constants::layout_metrics::{
     CURSOR_VERTICAL_OFFSET_DIP, MONITOR_EDGE_SAFETY_MARGIN_DIP, PILL_ARROW_HEIGHT_DIP,
     PILL_CORNER_RADIUS_DIP, TOOLTIP_GAP_DIP, TOOLTIP_HEIGHT_DIP,
@@ -154,6 +154,10 @@ impl ApplicationController {
         resolve_ui_text(self.settings_store.current().language)
     }
 
+    fn action_environment(&self) -> ActionEnvironment {
+        ActionEnvironment::new(self.ui_text(), self.settings_store.current().assistant)
+    }
+
     fn theme_colors(&self) -> ThemeColors {
         let settings = self.settings_store.current();
         resolve_theme_colors(settings.theme, settings.accent)
@@ -253,7 +257,7 @@ impl ApplicationController {
             let settings = self.settings_store.current();
             self.action_registry.evaluate_for_selection(
                 &selection.context,
-                self.ui_text(),
+                &self.action_environment(),
                 &settings.action_order,
                 |identifier| settings.is_action_enabled(identifier),
             )
@@ -392,9 +396,11 @@ impl ApplicationController {
 
         // The bar disappears first, so it never covers what the action opens.
         if let Some(selection) = self.dismiss_overlay().and_then(|session| session.selection) {
-            let effect = self
-                .action_registry
-                .execute_by_registry_index(registry_index, &selection.context, self.ui_text());
+            let effect = self.action_registry.execute_by_registry_index(
+                registry_index,
+                &selection.context,
+                &self.action_environment(),
+            );
             self.apply_effect(effect, &selection);
         }
     }
@@ -407,6 +413,10 @@ impl ApplicationController {
                 return;
             }
             ActionEffect::OpenUrl(url) => return open_url(&url),
+            ActionEffect::CopyTextAndOpenUrl { text, url } => {
+                write_clipboard_unicode_text(&text);
+                return open_url(&url);
+            }
             ActionEffect::OpenFileExplorer { arguments } => return open_file_explorer(&arguments),
             ActionEffect::OpenSettings => return self.open_settings(),
             ActionEffect::CutSelection => SelectionEdit::Cut,

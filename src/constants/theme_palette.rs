@@ -119,6 +119,7 @@ pub const FONT_WEIGHT_SEMIBOLD: u32 = 600;
 /// Segoe Fluent Icons (shipped natively with Windows 11).
 pub const GLYPH_COPY: char = '\u{E8C8}';
 pub const GLYPH_WEB_SEARCH: char = '\u{E721}';
+pub const GLYPH_ASK_ASSISTANT: char = '\u{E794}';
 pub const GLYPH_TRANSLATE: char = '\u{E8C1}';
 pub const GLYPH_OPEN_EXTERNAL: char = '\u{E8A7}';
 pub const GLYPH_CALCULATOR: char = '\u{E8EF}';
