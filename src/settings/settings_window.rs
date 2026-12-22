@@ -17,9 +17,9 @@ use windows::Win32::UI::Input::KeyboardAndMouse::{
     VIRTUAL_KEY, VK_CONTROL, VK_DOWN, VK_ESCAPE, VK_RETURN, VK_SHIFT, VK_SPACE, VK_TAB, VK_UP,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
-    CreateWindowExW, DefWindowProcW, GWLP_USERDATA, GetWindowLongPtrW, IDC_ARROW,
-    IDC_SIZENS, IsWindow, LoadCursorW, PostMessageW, RegisterClassExW, SW_RESTORE, SWP_NOACTIVATE, SWP_NOMOVE,
-    SWP_NOZORDER, SetCursor, SetForegroundWindow, SetWindowLongPtrW, SetWindowPos,
+    CreateWindowExW, DefWindowProcW, GWLP_USERDATA, GetWindowLongPtrW,
+    IsWindow, PostMessageW, RegisterClassExW, SW_RESTORE, SWP_NOACTIVATE, SWP_NOMOVE,
+    SWP_NOZORDER, SetForegroundWindow, SetWindowLongPtrW, SetWindowPos,
     SetWindowTextW, ShowWindow, TPM_TOPALIGN,
     WHEEL_DELTA, WINDOW_EX_STYLE, WINDOW_STYLE, WM_CAPTURECHANGED, WM_CLOSE, WM_DESTROY, WM_DPICHANGED, WM_ERASEBKGND, WM_KEYDOWN,
     WM_LBUTTONDOWN, WM_LBUTTONUP, WM_MOUSEMOVE, WM_MOUSEWHEEL, WM_PAINT, WM_SETTINGCHANGE, WNDCLASSEXW,
@@ -38,6 +38,7 @@ use crate::localization::ui_text::UiText;
 use crate::platform::application_catalog::list_running_applications;
 use crate::platform::application_icon::load_application_icon;
 use crate::platform::display_environment::query_monitor_at_point;
+use crate::platform::mouse_cursor::{MouseCursor, show_mouse_cursor};
 use crate::platform::native_window::{
     apply_suggested_bounds, apply_title_bar_theme, center_on_monitor, client_size_px,
     from_color_reference, outer_size_px, request_redraw, to_color_reference, window_dpi_scale,
@@ -165,7 +166,8 @@ impl SettingsWindow {
                 cbSize: size_of::<WNDCLASSEXW>() as u32,
                 lpfnWndProc: Some(settings_window_procedure),
                 hInstance: module_instance.into(),
-                hCursor: LoadCursorW(None, IDC_ARROW)?,
+                // No `hCursor`: Windows would restore it on every mouse move, and the
+                // hand over the grips would flicker.
                 hIcon: load_application_icon(true)?,
                 hIconSm: load_application_icon(false)?,
                 lpszClassName: SETTINGS_WINDOW_CLASS_NAME,
@@ -385,13 +387,23 @@ impl SettingsWindow {
             }
             pressed.is_dragged = true;
             self.focused_index = None;
-            unsafe {
-                SetCursor(LoadCursorW(None, IDC_SIZENS).ok());
-            }
         }
         let identifier = pressed.identifier;
         self.move_action(identifier, self.layout.action_position_at(y_dip));
         self.redraw();
+    }
+
+    fn update_mouse_cursor(&self, lparam: LPARAM) {
+        let pressed = self.pressed_action.as_ref();
+        show_mouse_cursor(
+            if pressed.is_some_and(|pressed| pressed.is_on_grip || pressed.is_dragged) {
+                MouseCursor::ClosedHand
+            } else if self.layout.is_drag_grip_at(self.content_point(lparam)) {
+                MouseCursor::OpenHand
+            } else {
+                MouseCursor::Arrow
+            },
+        );
     }
 
     fn execute(&mut self, index: usize) {
@@ -586,13 +598,20 @@ impl SettingsWindow {
             WM_MOUSEMOVE => {
                 self.on_mouse_moved(lparam);
                 self.drag_pressed_action(lparam);
+                self.update_mouse_cursor(lparam);
             }
             WM_MOUSELEAVE => {
                 self.hovered_index = None;
                 self.redraw();
             }
-            WM_LBUTTONDOWN => self.on_mouse_pressed(lparam),
-            WM_LBUTTONUP => self.on_mouse_released(lparam),
+            WM_LBUTTONDOWN => {
+                self.on_mouse_pressed(lparam);
+                self.update_mouse_cursor(lparam);
+            }
+            WM_LBUTTONUP => {
+                self.on_mouse_released(lparam);
+                self.update_mouse_cursor(lparam);
+            }
             WM_CAPTURECHANGED => {
                 self.pressed_action = None;
                 self.redraw();

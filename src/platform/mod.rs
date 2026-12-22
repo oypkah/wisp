@@ -3,6 +3,7 @@
 pub mod application_catalog;
 pub mod application_icon;
 pub mod display_environment;
+pub mod mouse_cursor;
 pub mod mouse_selection_detector;
 pub mod native_window;
 pub mod overlay_dismissal_watcher;

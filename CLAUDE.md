@@ -18,7 +18,7 @@ cargo test -- --ignored                          # overwrites, then restores, th
 ```
 
 - Wisp is a single-instance tray application. A running instance locks `wisp.exe`, so exit it from the tray menu before a release build.
-- The icon and manifest are linked from the precompiled `assets/wisp.res`. After changing either, recompile it with the command in `assets/wisp.rc`.
+- The icon, cursors, and manifest are linked from the precompiled `assets/wisp.res`. After changing one, recompile it with the command in `assets/wisp.rc`.
 
 ## Architecture
 

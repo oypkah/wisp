@@ -27,8 +27,10 @@ pub const WM_APP_OPEN_SETTINGS: u32 = WM_APP + 6;
 pub const WM_APP_PRACTICE_SUCCEEDED: u32 = WM_APP + 7;
 
 pub const TRAY_ICON_IDENTIFIER: u32 = 1;
-/// Matches the icon number in `assets/wisp.rc`.
+/// These match the numbers in `assets/wisp.rc`.
 pub const APPLICATION_ICON_RESOURCE_ID: u16 = 1;
+pub const OPEN_HAND_CURSOR_RESOURCE_ID: u16 = 2;
+pub const CLOSED_HAND_CURSOR_RESOURCE_ID: u16 = 3;
 
 /// Broadcast by Explorer to every top-level window whenever the taskbar is recreated.
 pub const TASKBAR_CREATED_MESSAGE_NAME: PCWSTR = w!("TaskbarCreated");

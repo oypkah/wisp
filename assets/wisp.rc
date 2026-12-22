@@ -1,4 +1,6 @@
-// Compile after changing this file, the icon, or the manifest:
+// Compile after changing this file, the icon, the cursors, or the manifest:
 //   rc.exe /nologo /fo assets\wisp.res assets\wisp.rc
 1 ICON "wisp.ico"
+2 CURSOR "open_hand.cur"
+3 CURSOR "closed_hand.cur"
 1 24 "wisp.manifest"
