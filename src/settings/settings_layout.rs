@@ -6,9 +6,10 @@ use crate::domain::ai_assistant::AiAssistant;
 use crate::domain::geometry::{LogicalPoint, LogicalRect};
 use crate::domain::keyboard_shortcut::KeyboardShortcut;
 use crate::localization::ui_language::LanguagePreference;
-use crate::localization::ui_text::UiText;
+use crate::localization::ui_text::{UiText, insert_version};
 use crate::rendering::form_controls::{choice_area, control_bounds, split_evenly};
 use crate::settings::user_settings::{AccentPreference, ThemePreference, UserSettings};
+use crate::update::updater::UpdateState;
 
 pub const WINDOW_WIDTH_DIP: f32 = 460.0;
 const OUTER_PADDING_DIP: f32 = 18.0;
@@ -28,7 +29,9 @@ const ADD_BUTTON_HEIGHT_DIP: f32 = 30.0;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum SettingsCommand {
+    InstallUpdate,
     ToggleStartup,
+    ToggleUpdateCheck,
     RecordShortcut,
     SelectAssistant(AiAssistant),
     ChooseLanguage,
@@ -38,6 +41,13 @@ pub enum SettingsCommand {
     ToggleAction(&'static str),
     RemoveApplication(usize),
     AddApplication,
+}
+
+/// What the window shows besides the settings of the user.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct SystemState {
+    pub starts_with_windows: bool,
+    pub update: UpdateState,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -93,17 +103,24 @@ impl SettingsLayout {
     pub fn build(
         settings: &UserSettings,
         actions: &[ActionSummary],
-        starts_with_windows: bool,
+        system_state: SystemState,
         shortcut_field_state: ShortcutFieldState,
         text: &'static UiText,
     ) -> Self {
         let mut builder = LayoutBuilder::new(text);
 
-        builder.begin_section(text.settings_section_general, 3, SETTING_ROW_HEIGHT_DIP);
+        builder.add_update_card(system_state.update);
+
+        builder.begin_section(text.settings_section_general, 4, SETTING_ROW_HEIGHT_DIP);
         builder.add_toggle_row(
             text.settings_start_with_windows,
-            starts_with_windows,
+            system_state.starts_with_windows,
             SettingsCommand::ToggleStartup,
+        );
+        builder.add_toggle_row(
+            text.settings_check_for_updates,
+            !settings.is_update_check_disabled,
+            SettingsCommand::ToggleUpdateCheck,
         );
         builder.add_shortcut_row(settings.screen_text_shortcut, shortcut_field_state);
         builder.add_assistant_row(settings.assistant);
@@ -227,8 +244,12 @@ impl LayoutBuilder {
         );
         self.add(title_bounds, ElementVisual::SectionTitle(title), None);
         self.cursor_y_dip += SECTION_TITLE_HEIGHT_DIP;
+        self.begin_card(row_count, row_height_dip);
+    }
 
+    fn begin_card(&mut self, row_count: usize, row_height_dip: f32) {
         self.row_height_dip = row_height_dip;
+        let width = WINDOW_WIDTH_DIP - 2.0 * OUTER_PADDING_DIP;
         let card_height = row_height_dip * row_count as f32;
         let card_bounds =
             LogicalRect::new(OUTER_PADDING_DIP, self.cursor_y_dip, width, card_height);
@@ -244,6 +265,27 @@ impl LayoutBuilder {
         );
         self.cursor_y_dip += self.row_height_dip;
         row
+    }
+
+    /// Stands above everything else, but only while there is an update.
+    fn add_update_card(&mut self, update: UpdateState) {
+        if update == UpdateState::NoneKnown {
+            return;
+        }
+        self.cursor_y_dip += OUTER_PADDING_DIP;
+        self.begin_card(1, SETTING_ROW_HEIGHT_DIP);
+        if let UpdateState::Available(version) = update {
+            let label = insert_version(self.text.settings_update_available, version);
+            let bounds = self.add_setting_row(&label);
+            let button = ElementVisual::Segment {
+                text: self.text.settings_install_update,
+                is_selected: true,
+            };
+            self.add(bounds, button, Some(SettingsCommand::InstallUpdate));
+        } else {
+            let row = self.next_row();
+            self.add_label(row, None, self.text.settings_update_downloading);
+        }
     }
 
     /// Adds a row with a label and returns the place of its control.
@@ -428,7 +470,12 @@ impl LayoutBuilder {
 mod tests {
     use super::*;
     use crate::localization::english::ENGLISH;
+    use crate::update::release::ReleaseVersion;
 
+    const NOTHING_NEW: SystemState = SystemState {
+        starts_with_windows: false,
+        update: UpdateState::NoneKnown,
+    };
     const ACTIONS: [ActionSummary; 1] = [ActionSummary {
         identifier: "copy_text",
         label: "Copy",
@@ -456,9 +503,16 @@ mod tests {
         let mut settings = UserSettings::default();
         settings.exclude_application("KeePass.exe");
         settings.exclude_application("Photoshop.exe");
-        let layout = SettingsLayout::build(&settings, &ACTIONS, false, ShortcutFieldState::Idle, &ENGLISH);
+        let version = ReleaseVersion::parse("1.2.3").expect("a version");
+        let system_state = SystemState {
+            update: UpdateState::Available(version),
+            ..NOTHING_NEW
+        };
+        let layout = SettingsLayout::build(&settings, &ACTIONS, system_state, ShortcutFieldState::Idle, &ENGLISH);
         for command in [
+            SettingsCommand::InstallUpdate,
             SettingsCommand::ToggleStartup,
+            SettingsCommand::ToggleUpdateCheck,
             SettingsCommand::RecordShortcut,
             SettingsCommand::SelectAssistant(AiAssistant::Claude),
             SettingsCommand::ChooseLanguage,
@@ -475,6 +529,17 @@ mod tests {
     }
 
     #[test]
+    fn an_update_that_is_downloaded_cannot_be_started_again() {
+        let system_state = SystemState {
+            update: UpdateState::Downloading,
+            ..NOTHING_NEW
+        };
+        let settings = UserSettings::default();
+        let layout = SettingsLayout::build(&settings, &ACTIONS, system_state, ShortcutFieldState::Idle, &ENGLISH);
+        assert_eq!(command_at_center_of(&layout, SettingsCommand::InstallUpdate), None);
+    }
+
+    #[test]
     fn dragging_reaches_every_position_and_stops_at_the_ends() {
         let actions = ["first", "second", "third"].map(|identifier| ActionSummary {
             identifier,
@@ -483,7 +548,7 @@ mod tests {
         let layout = SettingsLayout::build(
             &UserSettings::default(),
             &actions,
-            false,
+            NOTHING_NEW,
             ShortcutFieldState::Idle,
             &ENGLISH,
         );
@@ -510,7 +575,7 @@ mod tests {
         ] {
             let mut settings = UserSettings::default();
             settings.accent = accent;
-            let layout = SettingsLayout::build(&settings, &ACTIONS, false, ShortcutFieldState::Idle, &ENGLISH);
+            let layout = SettingsLayout::build(&settings, &ACTIONS, NOTHING_NEW, ShortcutFieldState::Idle, &ENGLISH);
             let selected: Vec<Option<SettingsCommand>> = layout
                 .elements
                 .iter()
@@ -538,7 +603,7 @@ mod tests {
         let layout = SettingsLayout::build(
             &UserSettings::default(),
             &ACTIONS,
-            false,
+            NOTHING_NEW,
             ShortcutFieldState::Idle,
             &ENGLISH,
         );

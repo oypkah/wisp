@@ -31,7 +31,9 @@ use crate::actions::action_registry::ActionRegistry;
 use crate::constants::theme_palette::{
     GLYPH_ADD, GLYPH_CHEVRON_DOWN, GLYPH_REMOVE, RgbaColor, ThemeColors,
 };
-use crate::constants::window_identifiers::{SETTINGS_WINDOW_CLASS_NAME, WM_APP_LANGUAGE_CHANGED};
+use crate::constants::window_identifiers::{
+    SETTINGS_WINDOW_CLASS_NAME, WM_APP_LANGUAGE_CHANGED, WM_APP_UPDATE_STATE_CHANGED,
+};
 use crate::domain::geometry::{DpiScale, LogicalPoint, LogicalRect, PhysicalPoint};
 use crate::domain::keyboard_shortcut::{KeyboardShortcut, ShortcutModifiers};
 use crate::localization::ui_language::{LanguagePreference, UiLanguage};
@@ -59,10 +61,11 @@ use crate::rendering::graphics_device::DrawingFactories;
 use crate::rendering::window_painter::WindowPainter;
 use crate::settings::settings_layout::{
     ElementVisual, SettingsCommand, SettingsElement, SettingsLayout, ShortcutFieldState,
-    WINDOW_WIDTH_DIP,
+    SystemState, WINDOW_WIDTH_DIP,
 };
 use crate::settings::settings_store::SettingsStore;
 use crate::settings::user_settings::AccentPreference;
+use crate::update::updater::Updater;
 
 const TITLE_FONT_SIZE_DIP: f32 = 12.5;
 const LABEL_FONT_SIZE_DIP: f32 = 13.5;
@@ -102,15 +105,21 @@ struct PressedAction {
     is_dragged: bool,
 }
 
+/// What the settings window shares with the rest of the application.
+pub struct SettingsWindowServices {
+    pub factories: DrawingFactories,
+    pub store: Rc<SettingsStore>,
+    pub action_registry: Rc<ActionRegistry>,
+    pub global_shortcut: Rc<GlobalShortcut>,
+    pub updater: Rc<Updater>,
+    /// Told when the interface language changes.
+    pub notified_window: HWND,
+}
+
 pub struct SettingsWindow {
     window: HWND,
-    factories: DrawingFactories,
+    services: SettingsWindowServices,
     painter: WindowPainter,
-    store: Rc<SettingsStore>,
-    action_registry: Rc<ActionRegistry>,
-    /// Told when the interface language changes.
-    notified_window: HWND,
-    global_shortcut: Rc<GlobalShortcut>,
     layout: SettingsLayout,
     scroll_offset_dip: f32,
     hovered_index: Option<usize>,
@@ -128,11 +137,7 @@ impl SettingsWindow {
     pub fn open(
         existing: Option<HWND>,
         position_hint: PhysicalPoint,
-        factories: DrawingFactories,
-        store: Rc<SettingsStore>,
-        action_registry: Rc<ActionRegistry>,
-        notified_window: HWND,
-        global_shortcut: Rc<GlobalShortcut>,
+        services: SettingsWindowServices,
     ) -> Result<HWND> {
         unsafe {
             if let Some(window) = existing
@@ -144,15 +149,11 @@ impl SettingsWindow {
             }
 
             let window = Self::create_native_window()?;
-            let layout = build_layout(&store, &action_registry, ShortcutFieldState::Idle);
+            let layout = build_layout(&services, ShortcutFieldState::Idle);
             let settings_window = Self {
                 window,
-                factories,
+                services,
                 painter: WindowPainter::new(window),
-                store,
-                action_registry,
-                notified_window,
-                global_shortcut,
                 layout,
                 scroll_offset_dip: 0.0,
                 hovered_index: None,
@@ -235,16 +236,16 @@ impl SettingsWindow {
     }
 
     fn apply_title_bar_theme(&self) {
-        apply_title_bar_theme(self.window, is_dark_theme_active(self.store.current().theme));
+        apply_title_bar_theme(self.window, is_dark_theme_active(self.services.store.current().theme));
     }
 
     fn theme_colors(&self) -> ThemeColors {
-        let settings = self.store.current();
+        let settings = self.services.store.current();
         resolve_theme_colors(settings.theme, settings.accent)
     }
 
     fn ui_text(&self) -> &'static UiText {
-        resolve_ui_text(self.store.current().language)
+        resolve_ui_text(self.services.store.current().language)
     }
 
     fn apply_window_title(&self) {
@@ -255,7 +256,7 @@ impl SettingsWindow {
     }
 
     fn rebuild_layout(&mut self) {
-        self.layout = build_layout(&self.store, &self.action_registry, self.shortcut_field_state);
+        self.layout = build_layout(&self.services, self.shortcut_field_state);
         self.hovered_index = None;
         self.focused_index = self
             .focused_index
@@ -277,6 +278,16 @@ impl SettingsWindow {
         }
         self.scroll_to(self.scroll_offset_dip);
         self.redraw();
+    }
+
+    /// The row about the update moves everything below it, so the keyboard focus
+    /// has to follow its control.
+    fn on_update_state_changed(&mut self) {
+        let focused_command = self.command_at(self.focused_index);
+        self.rebuild_layout();
+        self.focused_index = focused_command.and_then(|command| {
+            self.layout.elements.iter().position(|element| element.command == Some(command))
+        });
     }
 
     fn scroll_to(&mut self, offset_dip: f32) {
@@ -333,7 +344,7 @@ impl SettingsWindow {
         }
         let moved = order.remove(position);
         order.insert(new_position, moved);
-        self.store.update(|settings| {
+        self.services.store.update(|settings| {
             settings.action_order = order.into_iter().map(str::to_string).collect();
         });
         self.rebuild_layout();
@@ -432,23 +443,32 @@ impl SettingsWindow {
             return;
         };
         match command {
+            SettingsCommand::InstallUpdate => self.services.updater.start_download(),
+            SettingsCommand::ToggleUpdateCheck => {
+                self.services.store.update(|settings| {
+                    settings.is_update_check_disabled = !settings.is_update_check_disabled;
+                });
+                if !self.services.store.current().is_update_check_disabled {
+                    self.services.updater.check_if_due();
+                }
+            }
             SettingsCommand::ToggleStartup => set_starts_with_windows(!starts_with_windows()),
             SettingsCommand::RecordShortcut => {
                 if self.shortcut_field_state.is_recording() {
                     self.stop_recording_shortcut();
                 } else {
-                    self.global_shortcut.record(self.window);
+                    self.services.global_shortcut.record(self.window);
                     self.shortcut_field_state = ShortcutFieldState::Waiting;
                 }
             }
             SettingsCommand::ChooseLanguage => {
                 if let Some(language) = self.choose_language(self.layout.elements[index].bounds) {
-                    self.store.update(|settings| settings.language = language);
+                    self.services.store.update(|settings| settings.language = language);
                     self.apply_window_title();
-                    self.factories.set_text_locale(self.ui_text().locale_name);
+                    self.services.factories.set_text_locale(self.ui_text().locale_name);
                     unsafe {
                         let _ = PostMessageW(
-                            Some(self.notified_window),
+                            Some(self.services.notified_window),
                             WM_APP_LANGUAGE_CHANGED,
                             WPARAM(0),
                             LPARAM(0),
@@ -457,30 +477,30 @@ impl SettingsWindow {
                 }
             }
             SettingsCommand::SelectAssistant(assistant) => {
-                self.store.update(|settings| settings.assistant = assistant);
+                self.services.store.update(|settings| settings.assistant = assistant);
             }
             SettingsCommand::SelectTheme(theme) => {
-                self.store.update(|settings| settings.theme = theme);
+                self.services.store.update(|settings| settings.theme = theme);
                 self.apply_title_bar_theme();
             }
             SettingsCommand::SelectAccent(accent) => {
-                self.store.update(|settings| settings.accent = accent);
+                self.services.store.update(|settings| settings.accent = accent);
             }
             SettingsCommand::ChooseCustomAccent => {
                 if let Some(color) = self.choose_custom_accent() {
                     let accent = AccentPreference::Fixed(color);
-                    self.store.update(|settings| settings.accent = accent);
+                    self.services.store.update(|settings| settings.accent = accent);
                 }
             }
             SettingsCommand::ToggleAction(identifier) => {
-                self.store.update(|settings| settings.toggle_action(identifier));
+                self.services.store.update(|settings| settings.toggle_action(identifier));
             }
             SettingsCommand::RemoveApplication(index) => {
-                self.store.update(|settings| settings.include_application(index));
+                self.services.store.update(|settings| settings.include_application(index));
             }
             SettingsCommand::AddApplication => {
                 if let Some(name) = self.choose_application(self.layout.elements[index].bounds) {
-                    self.store.update(|settings| settings.exclude_application(&name));
+                    self.services.store.update(|settings| settings.exclude_application(&name));
                 }
             }
         }
@@ -490,8 +510,8 @@ impl SettingsWindow {
     /// Goes back to the shortcut in the settings.
     fn stop_recording_shortcut(&mut self) {
         if self.shortcut_field_state.is_recording() {
-            let shortcut = self.store.current().screen_text_shortcut;
-            self.global_shortcut.register(shortcut);
+            let shortcut = self.services.store.current().screen_text_shortcut;
+            self.services.global_shortcut.register(shortcut);
             self.shortcut_field_state = ShortcutFieldState::Idle;
             self.rebuild_layout();
         }
@@ -504,8 +524,8 @@ impl SettingsWindow {
         }
         self.shortcut_field_state = match KeyboardShortcut::try_new(modifiers, virtual_key) {
             Some(shortcut) => {
-                self.global_shortcut.register(shortcut);
-                self.store.update(|settings| settings.screen_text_shortcut = shortcut);
+                self.services.global_shortcut.register(shortcut);
+                self.services.store.update(|settings| settings.screen_text_shortcut = shortcut);
                 ShortcutFieldState::Idle
             }
             None => ShortcutFieldState::Rejected,
@@ -514,7 +534,7 @@ impl SettingsWindow {
     }
 
     fn choose_language(&self, dropdown_bounds: LogicalRect) -> Option<LanguagePreference> {
-        let current = self.store.current().language;
+        let current = self.services.store.current().language;
         let choices: Vec<LanguagePreference> = std::iter::once(LanguagePreference::System)
             .chain(UiLanguage::ALL.iter().copied().map(LanguagePreference::Fixed))
             .collect();
@@ -551,7 +571,7 @@ impl SettingsWindow {
         let mut dialog = CHOOSECOLORW {
             lStructSize: size_of::<CHOOSECOLORW>() as u32,
             hwndOwner: self.window,
-            rgbResult: to_color_reference(match self.store.current().accent {
+            rgbResult: to_color_reference(match self.services.store.current().accent {
                 AccentPreference::Fixed(color) => color,
                 AccentPreference::System => self.theme_colors().accent,
             }),
@@ -566,7 +586,7 @@ impl SettingsWindow {
 
     fn choose_application(&self, button_bounds: LogicalRect) -> Option<String> {
         let mut running = list_running_applications();
-        running.retain(|name| !self.store.current().is_application_excluded(name));
+        running.retain(|name| !self.services.store.current().is_application_excluded(name));
         running.truncate(MAXIMUM_LISTED_APPLICATIONS);
 
         let mut entries: Vec<MenuEntry> =
@@ -683,6 +703,7 @@ impl SettingsWindow {
                 let (modifiers, virtual_key) = pressed_keys(lparam);
                 self.on_shortcut_pressed(modifiers, virtual_key);
             }
+            WM_APP_UPDATE_STATE_CHANGED => self.on_update_state_changed(),
             WM_KILLFOCUS => self.stop_recording_shortcut(),
             WM_KEYDOWN => {
                 if !self.on_key_pressed(VIRTUAL_KEY(wparam.0 as u16)) {
@@ -716,7 +737,7 @@ impl SettingsWindow {
             .filter(|pressed| pressed.is_dragged)
             .map(|pressed| SettingsCommand::ToggleAction(pressed.identifier));
         self.painter.paint(
-            &self.factories,
+            &self.services.factories,
             -self.scroll_offset_dip,
             colors.window_background,
             |canvas| {
@@ -741,14 +762,17 @@ impl SettingsWindow {
 }
 
 fn build_layout(
-    store: &SettingsStore,
-    action_registry: &ActionRegistry,
+    services: &SettingsWindowServices,
     shortcut_field_state: ShortcutFieldState,
 ) -> SettingsLayout {
-    let settings = store.current();
+    let settings = services.store.current();
     let text = resolve_ui_text(settings.language);
-    let actions = action_registry.action_summaries(text, &settings.action_order);
-    SettingsLayout::build(&settings, &actions, starts_with_windows(), shortcut_field_state, text)
+    let actions = services.action_registry.action_summaries(text, &settings.action_order);
+    let system_state = SystemState {
+        starts_with_windows: starts_with_windows(),
+        update: services.updater.state(),
+    };
+    SettingsLayout::build(&settings, &actions, system_state, shortcut_field_state, text)
 }
 
 fn draw_element(
@@ -1054,6 +1078,8 @@ mod tests {
     use super::*;
     use crate::rendering::direct2d_canvas::measure_single_line_text_width_dip;
     use crate::settings::user_settings::UserSettings;
+    use crate::update::release::ReleaseVersion;
+    use crate::update::updater::UpdateState;
 
     fn right_limit(layout: &SettingsLayout, index: usize) -> f32 {
         let element = &layout.elements[index];
@@ -1078,17 +1104,20 @@ mod tests {
     fn every_translation_fits_its_place() {
         let factories = DrawingFactories::create().expect("drawing factories");
         let registry = ActionRegistry::with_default_actions();
+        let long_version = ReleaseVersion::parse("10.10.10").expect("a version");
         let mut overflows = Vec::new();
         for language in UiLanguage::ALL {
             let text = language.text();
             factories.set_text_locale(text.locale_name);
             let actions = registry.action_summaries(text, &[]);
-            for state in [
-                ShortcutFieldState::Idle,
-                ShortcutFieldState::Waiting,
-                ShortcutFieldState::Rejected,
+            for (state, update) in [
+                (ShortcutFieldState::Idle, UpdateState::NoneKnown),
+                (ShortcutFieldState::Waiting, UpdateState::Available(long_version)),
+                (ShortcutFieldState::Rejected, UpdateState::Downloading),
             ] {
-                let layout = SettingsLayout::build(&UserSettings::default(), &actions, false, state, text);
+                let system_state = SystemState { starts_with_windows: false, update };
+                let settings = UserSettings::default();
+                let layout = SettingsLayout::build(&settings, &actions, system_state, state, text);
                 for (index, element) in layout.elements.iter().enumerate() {
                     let (label, font_size, is_bold) = match &element.visual {
                         ElementVisual::SectionTitle(label) => (*label, TITLE_FONT_SIZE_DIP, true),

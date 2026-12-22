@@ -17,7 +17,7 @@
 Wisp opens a small frosted-glass bar above the text you select with the mouse. Its buttons depend on what you selected: a calculation gets its result, a color gets a preview, a link can be opened. It is inspired by [PopClip](https://www.popclip.app/) on macOS.
 
 - **Light.** One file of less than a megabyte that uses no CPU while you are not using it.
-- **Private.** No account, no telemetry, and no network connections of its own.
+- **Private.** No account and no telemetry. Wisp itself goes online only to look for a new version, and you can turn that off.
 - **Out of the way.** The bar never takes the focus from your text and closes as soon as you click elsewhere.
 
 ## Contents
@@ -60,9 +60,10 @@ Click the gear at the right end of the bar, or the Wisp icon next to the clock.
 - **Accent color.** The one in Windows, one of the suggested colors, or your own.
 - **Applications.** Choose where Wisp should stay closed.
 - **Start with Windows.** On by default.
+- **Check for updates.** On by default.
 - **Language.** Wisp follows Windows and speaks Chinese (Simplified), Dutch, English, French, German, Italian, Japanese, Korean, Polish, Portuguese (Brazil), Russian, Spanish, Turkish, and Ukrainian.
 
-Right-click the icon next to the clock to pause or quit Wisp.
+Right-click the icon next to the clock to update, pause, or quit Wisp.
 
 <br clear="right">
 
@@ -74,7 +75,7 @@ Right-click the icon next to the clock to pause or quit Wisp.
 
 Wisp is not signed, so Windows may show "Windows protected your PC" the first time. Click **More info** and then **Run anyway**, or build Wisp yourself.
 
-**To update it,** quit Wisp and replace the file with the new one.
+**To update it,** click **Update** in the settings, or right-click the icon next to the clock. Both offer it when there is a new version. Wisp downloads it, checks that the file is intact, and starts again with your settings. If it cannot replace its own file, it opens the download page instead.
 
 **To remove it,** turn off "Start with Windows" in the settings, quit Wisp, and delete the file and the folder `%APPDATA%\Wisp`.
 
@@ -94,7 +95,9 @@ The result is `target\release\wisp.exe`.
 
 ## What goes online
 
-Wisp itself never connects to the internet. These buttons open your browser, and only when you click them:
+Wisp looks for a new version on GitHub when it starts, and at most once a day when you open its menu or settings. Like every website, GitHub sees your IP address. Wisp sends nothing about you or your text, and you can turn this off with "Check for updates" in the settings. A new version is downloaded only when you click **Update**.
+
+These buttons open your browser, and only when you click them:
 
 | Button | What your browser gets |
 | --- | --- |

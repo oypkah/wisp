@@ -12,6 +12,7 @@ mod rendering;
 mod screen_text;
 mod selection;
 mod settings;
+mod update;
 mod welcome;
 
 use windows::Win32::Foundation::{CloseHandle, ERROR_ALREADY_EXISTS, GetLastError, HANDLE};
@@ -37,6 +38,9 @@ use crate::selection::clipboard_fallback_reader::ClipboardFallbackReader;
 use crate::selection::selection_reader::FallbackChainSelectionReader;
 use crate::selection::ui_automation_reader::UiAutomationSelectionReader;
 use crate::settings::settings_store::SettingsStore;
+use crate::update::executable_replacement::{
+    delete_previous_executable, wait_for_replaced_process,
+};
 
 struct SingleInstanceGuard(HANDLE);
 
@@ -86,10 +90,12 @@ fn main() {
         let _ = SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
     }
 
+    wait_for_replaced_process();
     let Some(_instance_guard) = SingleInstanceGuard::try_acquire() else {
         OverlayWindow::open_settings_of_running_instance();
         return;
     };
+    delete_previous_executable();
 
     let _com_guard = ApartmentComGuard::initialize();
 

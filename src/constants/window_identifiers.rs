@@ -39,6 +39,10 @@ pub const WM_APP_PRACTICE_SUCCEEDED: u32 = WM_APP + 7;
 pub const WM_APP_SCREEN_TEXT_READY: u32 = WM_APP + 8;
 /// Posted to the welcome window when text has been read from the screen.
 pub const WM_APP_SCREEN_TEXT_PRACTICE_SUCCEEDED: u32 = WM_APP + 9;
+/// Posted when a search for a new version or its download has ended.
+pub const WM_APP_UPDATE_PROGRESS: u32 = WM_APP + 10;
+/// Posted to the settings window when what it shows about updates has changed.
+pub const WM_APP_UPDATE_STATE_CHANGED: u32 = WM_APP + 11;
 
 pub const TRAY_ICON_IDENTIFIER: u32 = 1;
 pub const SCREEN_TEXT_SHORTCUT_IDENTIFIER: i32 = 1;

@@ -16,12 +16,14 @@ use crate::constants::window_identifiers::{
 };
 use crate::domain::geometry::PhysicalPoint;
 use crate::domain::keyboard_shortcut::KeyboardShortcut;
-use crate::localization::ui_text::UiText;
+use crate::localization::ui_text::{UiText, insert_version};
 use crate::platform::application_icon::load_application_icon;
 use crate::platform::popup_menu::{MenuEntry, show_popup_menu};
+use crate::update::release::ReleaseVersion;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum TrayMenuCommand {
+    InstallUpdate,
     ReadScreenText,
     OpenSettings,
     TogglePause,
@@ -84,6 +86,7 @@ impl SystemTrayIcon {
         &self,
         is_paused: bool,
         screen_text_shortcut: KeyboardShortcut,
+        available_update: Option<ReleaseVersion>,
         text: &UiText,
     ) -> Option<TrayMenuCommand> {
         // Menus align what follows a tab to the right.
@@ -93,16 +96,24 @@ impl SystemTrayIcon {
         } else {
             text.tray_menu_pause
         };
-        let (entries, commands): (Vec<MenuEntry>, Vec<Option<TrayMenuCommand>>) = [
+        let update_label =
+            available_update.map(|version| insert_version(text.tray_menu_update, version));
+        let update_entries = update_label.iter().flat_map(|label| {
+            [
+                (MenuEntry::Item(label), Some(TrayMenuCommand::InstallUpdate)),
+                (MenuEntry::Separator, None),
+            ]
+        });
+        let fixed_entries = [
             (MenuEntry::Item(&read_label), Some(TrayMenuCommand::ReadScreenText)),
             (MenuEntry::Separator, None),
             (MenuEntry::Item(text.label_settings), Some(TrayMenuCommand::OpenSettings)),
             (MenuEntry::Item(toggle_label), Some(TrayMenuCommand::TogglePause)),
             (MenuEntry::Separator, None),
             (MenuEntry::Item(text.tray_menu_quit), Some(TrayMenuCommand::QuitApplication)),
-        ]
-        .into_iter()
-        .unzip();
+        ];
+        let (entries, commands): (Vec<MenuEntry>, Vec<Option<TrayMenuCommand>>) =
+            update_entries.chain(fixed_entries).unzip();
 
         let mut cursor_point = POINT::default();
         let chosen = unsafe {

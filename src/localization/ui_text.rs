@@ -3,8 +3,16 @@
 
 use windows::core::PCWSTR;
 
+use crate::update::release::ReleaseVersion;
+
 /// Stands for the current shortcut in a translation.
 pub const SHORTCUT_PLACEHOLDER: &str = "{shortcut}";
+/// Stands for the number of a new version in a translation.
+pub const VERSION_PLACEHOLDER: &str = "{version}";
+
+pub fn insert_version(translation: &str, version: ReleaseVersion) -> String {
+    translation.replace(VERSION_PLACEHOLDER, &version.to_string())
+}
 
 pub struct UiText {
     /// Lets DirectWrite pick the right font for scripts Segoe UI does not cover.
@@ -19,6 +27,8 @@ pub struct UiText {
     pub label_settings: &'static str,
     /// Used by the tray menu and the settings.
     pub label_read_screen_text: &'static str,
+    /// Contains `VERSION_PLACEHOLDER`.
+    pub tray_menu_update: &'static str,
     pub tray_menu_pause: &'static str,
     pub tray_menu_resume: &'static str,
     pub tray_menu_quit: &'static str,
@@ -52,6 +62,13 @@ pub struct UiText {
     pub settings_section_buttons: &'static str,
     pub settings_section_excluded: &'static str,
     pub settings_start_with_windows: &'static str,
+    pub settings_check_for_updates: &'static str,
+    /// Contains `VERSION_PLACEHOLDER`.
+    pub settings_update_available: &'static str,
+    /// The button that installs the update.
+    pub settings_install_update: &'static str,
+    /// Shown while the update is downloaded.
+    pub settings_update_downloading: &'static str,
     /// Shown while the settings wait for the keys of a new shortcut.
     pub settings_shortcut_prompt: &'static str,
     /// The keys would get in the way of typing.
@@ -83,4 +100,20 @@ pub struct UiText {
     /// Tells where to find Wisp. The `^` is the arrow that shows hidden icons.
     pub welcome_location: &'static str,
     pub welcome_close: &'static str,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::localization::ui_language::UiLanguage;
+
+    #[test]
+    fn every_translation_names_the_new_version() {
+        for language in UiLanguage::ALL {
+            let text = language.text();
+            for translation in [text.tray_menu_update, text.settings_update_available] {
+                assert!(translation.contains(VERSION_PLACEHOLDER), "{language:?}: {translation}");
+            }
+        }
+    }
 }

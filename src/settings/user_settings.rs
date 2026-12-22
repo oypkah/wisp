@@ -19,6 +19,8 @@ const KEY_ASSISTANT: &str = "ai_assistant";
 const KEY_STARTUP_DEFAULT_APPLIED: &str = "startup_default_applied";
 const KEY_WELCOME_COMPLETED: &str = "welcome_completed";
 const VALUE_TRUE: &str = "true";
+const KEY_CHECKS_FOR_UPDATES: &str = "check_for_updates";
+const VALUE_FALSE: &str = "false";
 const KEY_ACTION_ORDER: &str = "action_order";
 const ACTION_ORDER_SEPARATOR: &str = ",";
 const KEY_DISABLED_ACTION: &str = "disabled_action";
@@ -69,6 +71,8 @@ pub struct UserSettings {
     pub is_startup_default_applied: bool,
     /// Set once the user has closed the welcome window.
     pub is_welcome_completed: bool,
+    /// Set once the user has turned off the search for new versions.
+    pub is_update_check_disabled: bool,
     /// Identifiers in the order chosen by the user; empty for the default order.
     pub action_order: Vec<String>,
     disabled_actions: BTreeSet<String>,
@@ -99,6 +103,9 @@ impl UserSettings {
                     settings.is_startup_default_applied = value == VALUE_TRUE;
                 }
                 KEY_WELCOME_COMPLETED => settings.is_welcome_completed = value == VALUE_TRUE,
+                KEY_CHECKS_FOR_UPDATES => {
+                    settings.is_update_check_disabled = value == VALUE_FALSE;
+                }
                 KEY_ACTION_ORDER => {
                     settings.action_order =
                         value.split(ACTION_ORDER_SEPARATOR).map(str::to_string).collect();
@@ -134,6 +141,9 @@ impl UserSettings {
         }
         if self.is_welcome_completed {
             lines.push(format!("{KEY_WELCOME_COMPLETED}={VALUE_TRUE}"));
+        }
+        if self.is_update_check_disabled {
+            lines.push(format!("{KEY_CHECKS_FOR_UPDATES}={VALUE_FALSE}"));
         }
         if !self.action_order.is_empty() {
             let order = self.action_order.join(ACTION_ORDER_SEPARATOR);
@@ -201,6 +211,7 @@ mod tests {
             assistant: AiAssistant::Claude,
             is_startup_default_applied: true,
             is_welcome_completed: true,
+            is_update_check_disabled: true,
             action_order: vec!["copy_text".to_string(), "cut_text".to_string()],
             ..UserSettings::default()
         };

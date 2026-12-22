@@ -14,7 +14,7 @@ cargo clippy --all-targets -- -D warnings
 cargo test                                       # all tests
 cargo test follows_turkish_dotted                # one test, by part of its name
 cargo test math_evaluation_action                # all tests of one module
-cargo test -- --ignored                          # overwrites, then restores, the real clipboard
+cargo test -- --ignored                          # uses the real clipboard and downloads the latest release
 ```
 
 - Wisp is a single-instance tray application. A running instance locks `wisp.exe`, so exit it from the tray menu before a release build.
@@ -41,6 +41,13 @@ To add a button, implement `SelectionAction` in `src/actions/` and register it i
 - `ScreenTextReader` recognizes the text on a short-lived background thread with `Windows.Media.Ocr`, which works offline and only knows the languages installed in Windows. It also passes the surroundings of the region, because a few tightly cut words are often not recognized.
 - The result opens the same pill as a read-only selection, so actions copy instead of replacing.
 - `GlobalShortcut` registers the shortcut with Windows. If another application already holds the keys, a keyboard hook takes them first; that hook exists only then and while the settings window records a new shortcut.
+
+### Updates
+
+- `Updater` asks GitHub for the latest release on a short-lived background thread: when Wisp starts, and when the menu or the settings are opened a day after the last successful check. There is no timer.
+- The new file is downloaded next to the running one and verified with the SHA-256 that GitHub lists. The UI thread then swaps both by renaming, because Windows allows neither overwriting nor deleting a running program, and starts the new version with `--replaces-process`. That one waits until the old process has ended.
+- A release needs the tag `v` plus the version in `Cargo.toml` and a file named `wisp.exe`. Without them it is ignored.
+- `WM_APP_UPDATE_PROGRESS` can get lost while the menu or the region frame is open, so the controller calls `process_update_steps` again afterwards.
 
 ### Drawing
 

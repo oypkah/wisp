@@ -22,7 +22,9 @@ use crate::constants::window_identifiers::{
     WM_APP_DISMISS_OVERLAY, WM_APP_LANGUAGE_CHANGED, WM_APP_OPEN_SETTINGS,
     WM_APP_PRACTICE_SUCCEEDED, WM_APP_SCREEN_TEXT_PRACTICE_SUCCEEDED, WM_APP_SCREEN_TEXT_READY,
     WM_APP_SELECTION_GESTURE, WM_APP_SELECTION_READY, WM_APP_TRAY_ICON_EVENT,
+    WM_APP_UPDATE_PROGRESS, WM_APP_UPDATE_STATE_CHANGED,
 };
+use crate::constants::update_constants::RELEASE_PAGE_URL;
 use crate::domain::bubble_shape::{ArrowEdge, BubbleShape};
 use crate::domain::geometry::{
     LogicalPoint, PhysicalPoint, PhysicalRect, PopupPlacementRequest, place_popup,
@@ -55,8 +57,10 @@ use crate::selection::selection_worker::{
     ExtractedSelection, ExtractionRequest, SelectionEdit, SelectionWorker,
 };
 use crate::settings::settings_store::SettingsStore;
-use crate::settings::settings_window::SettingsWindow;
+use crate::settings::settings_window::{SettingsWindow, SettingsWindowServices};
 use crate::settings::user_settings::ThemePreference;
+use crate::update::executable_replacement::start_downloaded_executable;
+use crate::update::updater::{UpdateState, UpdateStep, Updater};
 use crate::welcome::welcome_window::WelcomeWindow;
 
 /// Text read from the screen cannot be edited where it is.
@@ -98,6 +102,7 @@ pub struct ApplicationController {
     selection_worker: SelectionWorker,
     screen_text_reader: ScreenTextReader,
     global_shortcut: Rc<GlobalShortcut>,
+    updater: Rc<Updater>,
     settings_store: Rc<SettingsStore>,
     settings_window_handle: Option<HWND>,
     welcome_window_handle: Option<HWND>,
@@ -131,7 +136,7 @@ impl ApplicationController {
             WelcomeWindow::open(cursor_position(), factories, Rc::clone(&settings_store)).ok()
         };
 
-        Ok(Self {
+        let controller = Self {
             overlay_window_handle,
             graphics_device,
             glass_surface,
@@ -142,12 +147,53 @@ impl ApplicationController {
             selection_worker: SelectionWorker::start(overlay_window_handle, selection_reader),
             screen_text_reader: ScreenTextReader::new(overlay_window_handle),
             global_shortcut,
+            updater: Rc::new(Updater::new(overlay_window_handle)),
             settings_store,
             settings_window_handle: None,
             welcome_window_handle,
             active_session: None,
             is_paused: false,
-        })
+        };
+        controller.check_for_update();
+        Ok(controller)
+    }
+
+    fn check_for_update(&self) {
+        if !self.settings_store.current().is_update_check_disabled {
+            self.updater.check_if_due();
+        }
+    }
+
+    fn process_update_steps(&mut self) {
+        while let Some(step) = self.updater.take_next_step() {
+            let has_failed = match step {
+                UpdateStep::StateChanged => false,
+                UpdateStep::DownloadFailed => true,
+                UpdateStep::ReadyToRestart => {
+                    if start_downloaded_executable().is_ok() {
+                        self.quit();
+                        return;
+                    }
+                    self.updater.abandon_download();
+                    true
+                }
+            };
+            if has_failed {
+                open_url(RELEASE_PAGE_URL);
+            }
+            self.notify_settings_window_of_update();
+        }
+    }
+
+    fn notify_settings_window_of_update(&self) {
+        if let Some(settings_window) = self.settings_window_handle {
+            notify_window(settings_window, WM_APP_UPDATE_STATE_CHANGED);
+        }
+    }
+
+    fn quit(&mut self) {
+        self.dismiss_overlay();
+        OverlayWindow::request_close(self.overlay_window_handle);
     }
 
     fn ui_text(&self) -> &'static UiText {
@@ -435,12 +481,21 @@ impl ApplicationController {
         let command = match event_code {
             WM_LBUTTONUP => Some(TrayMenuCommand::OpenSettings),
             WM_RBUTTONUP | WM_CONTEXTMENU => {
+                self.check_for_update();
                 let shortcut = self.settings_store.current().screen_text_shortcut;
-                self.tray_icon.show_context_menu(self.is_paused, shortcut, self.ui_text())
+                let update = match self.updater.state() {
+                    UpdateState::Available(version) => Some(version),
+                    UpdateState::NoneKnown | UpdateState::Downloading => None,
+                };
+                self.tray_icon.show_context_menu(self.is_paused, shortcut, update, self.ui_text())
             }
             _ => None,
         };
         match command {
+            Some(TrayMenuCommand::InstallUpdate) => {
+                self.updater.start_download();
+                self.notify_settings_window_of_update();
+            }
             Some(TrayMenuCommand::ReadScreenText) => self.read_screen_text(),
             Some(TrayMenuCommand::OpenSettings) => self.open_settings(),
             Some(TrayMenuCommand::TogglePause) => {
@@ -452,24 +507,28 @@ impl ApplicationController {
                 }
             }
             Some(TrayMenuCommand::QuitApplication) => {
-                self.dismiss_overlay();
-                OverlayWindow::request_close(self.overlay_window_handle);
+                self.quit();
+                return;
             }
             None => {}
         }
+        // Messages that arrive while the menu is open are dropped.
+        self.process_update_steps();
     }
 
     fn open_settings(&mut self) {
-        self.settings_window_handle = SettingsWindow::open(
-            self.settings_window_handle,
-            cursor_position(),
-            self.graphics_device.factories.clone(),
-            Rc::clone(&self.settings_store),
-            Rc::clone(&self.action_registry),
-            self.overlay_window_handle,
-            Rc::clone(&self.global_shortcut),
-        )
-        .ok();
+        self.check_for_update();
+        let services = SettingsWindowServices {
+            factories: self.graphics_device.factories.clone(),
+            store: Rc::clone(&self.settings_store),
+            action_registry: Rc::clone(&self.action_registry),
+            global_shortcut: Rc::clone(&self.global_shortcut),
+            updater: Rc::clone(&self.updater),
+            notified_window: self.overlay_window_handle,
+        };
+        let existing = self.settings_window_handle;
+        self.settings_window_handle =
+            SettingsWindow::open(existing, cursor_position(), services).ok();
     }
 
     fn redraw_active_session(&self) {
@@ -559,7 +618,11 @@ impl WindowMessageHandler for ApplicationController {
             WM_APP_SELECTION_GESTURE => self.on_selection_gesture_detected(),
             WM_APP_SELECTION_READY => self.on_selection_extraction_ready(),
             WM_APP_SCREEN_TEXT_READY => self.on_screen_text_ready(),
-            WM_HOTKEY => self.read_screen_text(),
+            WM_HOTKEY => {
+                self.read_screen_text();
+                self.process_update_steps();
+            }
+            WM_APP_UPDATE_PROGRESS => self.process_update_steps(),
             WM_APP_DISMISS_OVERLAY => {
                 self.dismiss_overlay();
             }
