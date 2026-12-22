@@ -12,6 +12,8 @@ const KEY_LANGUAGE: &str = "language";
 const FOLLOWS_SYSTEM: &str = "system";
 const KEY_THEME: &str = "theme";
 const KEY_ACCENT: &str = "accent";
+const KEY_ACTION_ORDER: &str = "action_order";
+const ACTION_ORDER_SEPARATOR: &str = ",";
 const KEY_DISABLED_ACTION: &str = "disabled_action";
 const KEY_EXCLUDED_APPLICATION: &str = "excluded_application";
 
@@ -53,6 +55,8 @@ pub struct UserSettings {
     pub language: LanguagePreference,
     pub theme: ThemePreference,
     pub accent: AccentPreference,
+    /// Identifiers in the order chosen by the user; empty for the default order.
+    pub action_order: Vec<String>,
     disabled_actions: BTreeSet<String>,
     excluded_applications: Vec<String>,
 }
@@ -71,6 +75,10 @@ impl UserSettings {
                 KEY_ACCENT => {
                     settings.accent = RgbaColor::from_hex_code(value)
                         .map_or(AccentPreference::System, AccentPreference::Fixed);
+                }
+                KEY_ACTION_ORDER => {
+                    settings.action_order =
+                        value.split(ACTION_ORDER_SEPARATOR).map(str::to_string).collect();
                 }
                 KEY_DISABLED_ACTION => {
                     settings.disabled_actions.insert(value.to_string());
@@ -96,6 +104,10 @@ impl UserSettings {
             format!("{KEY_THEME}={}", self.theme.storage_name()),
             format!("{KEY_ACCENT}={accent}"),
         ];
+        if !self.action_order.is_empty() {
+            let order = self.action_order.join(ACTION_ORDER_SEPARATOR);
+            lines.push(format!("{KEY_ACTION_ORDER}={order}"));
+        }
         lines.extend(
             self.disabled_actions
                 .iter()
@@ -154,6 +166,7 @@ mod tests {
             language: LanguagePreference::Fixed(UiLanguage::Turkish),
             theme: ThemePreference::Dark,
             accent: AccentPreference::Fixed(RgbaColor::new(0x0A, 0xB0, 0xFF, 0xFF)),
+            action_order: vec!["copy_text".to_string(), "cut_text".to_string()],
             ..UserSettings::default()
         };
         settings.toggle_action("web_search");

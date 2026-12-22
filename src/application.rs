@@ -165,9 +165,12 @@ impl ApplicationController {
             let settings = self.settings_store.current();
             let evaluated_actions = self
                 .action_registry
-                .evaluate_for_selection(&selection.context, self.ui_text(), |identifier| {
-                    settings.is_action_enabled(identifier)
-                });
+                .evaluate_for_selection(
+                    &selection.context,
+                    self.ui_text(),
+                    &settings.action_order,
+                    |identifier| settings.is_action_enabled(identifier),
+                );
             (evaluated_actions, resolve_theme_colors(settings.theme, settings.accent))
         };
         if evaluated_actions.is_empty() {

@@ -13,6 +13,8 @@ const SECTION_TITLE_HEIGHT_DIP: f32 = 28.0;
 const SECTION_GAP_DIP: f32 = 12.0;
 const ROW_HEIGHT_DIP: f32 = 38.0;
 const ROW_PADDING_DIP: f32 = 14.0;
+const GRIP_WIDTH_DIP: f32 = 20.0;
+const ACTION_LABEL_INDENT_DIP: f32 = 12.0;
 const SEGMENT_WIDTH_DIP: f32 = 68.0;
 const SEGMENT_HEIGHT_DIP: f32 = 26.0;
 const SWATCH_WIDTH_DIP: f32 = 22.0;
@@ -43,6 +45,8 @@ pub enum ElementVisual {
     Hint(&'static str),
     /// Covers its whole row, so clicking the label works too.
     Toggle { is_on: bool },
+    /// Shows that the row can be dragged to another place.
+    DragGrip,
     Dropdown(String),
     Segment { text: &'static str, is_selected: bool },
     /// Without a color, it offers to pick one.
@@ -75,7 +79,6 @@ impl SettingsLayout {
 
         builder.begin_section(text.settings_section_general, 4);
         builder.add_toggle_row(
-            None,
             text.settings_start_with_windows,
             starts_with_windows,
             SettingsCommand::ToggleStartup,
@@ -86,12 +89,7 @@ impl SettingsLayout {
 
         builder.begin_section(text.settings_section_buttons, actions.len());
         for action in actions {
-            builder.add_toggle_row(
-                Some(action.glyph),
-                action.label,
-                settings.is_action_enabled(action.identifier),
-                SettingsCommand::ToggleAction(action.identifier),
-            );
+            builder.add_action_row(action, settings.is_action_enabled(action.identifier));
         }
 
         let excluded = settings.excluded_applications();
@@ -112,6 +110,31 @@ impl SettingsLayout {
         self.elements
             .iter()
             .position(|element| element.command.is_some() && element.bounds.contains(point))
+    }
+
+    fn action_rows(&self) -> impl Iterator<Item = (&'static str, LogicalRect)> {
+        self.elements.iter().filter_map(|element| match element.command {
+            Some(SettingsCommand::ToggleAction(identifier)) => Some((identifier, element.bounds)),
+            _ => None,
+        })
+    }
+
+    pub fn listed_actions(&self) -> Vec<&'static str> {
+        self.action_rows().map(|(identifier, _)| identifier).collect()
+    }
+
+    pub fn is_drag_grip_at(&self, point: LogicalPoint) -> bool {
+        self.elements
+            .iter()
+            .any(|element| element.visual == ElementVisual::DragGrip && element.bounds.contains(point))
+    }
+
+    /// Position in the list of actions, limited to its first and last row.
+    pub fn action_position_at(&self, y_dip: f32) -> usize {
+        self.action_rows()
+            .skip(1)
+            .take_while(|(_, bounds)| bounds.y <= y_dip)
+            .count()
     }
 
     /// Next element for the `Tab` key, wrapping around at the ends.
@@ -199,16 +222,25 @@ impl LayoutBuilder {
         self.add(bounds, ElementVisual::Label { glyph, text }, None);
     }
 
-    fn add_toggle_row(
-        &mut self,
-        glyph: Option<char>,
-        label: &str,
-        is_on: bool,
-        command: SettingsCommand,
-    ) {
+    fn add_toggle_row(&mut self, label: &str, is_on: bool, command: SettingsCommand) {
         let row = self.next_row();
         self.add(row, ElementVisual::Toggle { is_on }, Some(command));
-        self.add_label(row, glyph, label);
+        self.add_label(row, None, label);
+    }
+
+    fn add_action_row(&mut self, action: &ActionSummary, is_on: bool) {
+        let row = self.next_row();
+        let command = SettingsCommand::ToggleAction(action.identifier);
+        self.add(row, ElementVisual::Toggle { is_on }, Some(command));
+        let grip = LogicalRect::new(row.x, row.y, GRIP_WIDTH_DIP, row.height);
+        self.add(grip, ElementVisual::DragGrip, None);
+        let label_row = LogicalRect::new(
+            row.x + ACTION_LABEL_INDENT_DIP,
+            row.y,
+            row.width - ACTION_LABEL_INDENT_DIP,
+            row.height,
+        );
+        self.add_label(label_row, Some(action.glyph), action.label);
     }
 
     fn add_language_row(&mut self, preference: LanguagePreference) {
@@ -387,6 +419,26 @@ mod tests {
         ] {
             assert_eq!(command_at_center_of(&layout, command), Some(command));
         }
+    }
+
+    #[test]
+    fn dragging_reaches_every_position_and_stops_at_the_ends() {
+        let actions = ["first", "second", "third"].map(|identifier| ActionSummary {
+            identifier,
+            ..ACTIONS[0]
+        });
+        let layout = SettingsLayout::build(&UserSettings::default(), &actions, false, &ENGLISH);
+        assert_eq!(layout.listed_actions(), ["first", "second", "third"]);
+        for (position, (_, bounds)) in layout.action_rows().enumerate() {
+            let center_y = bounds.y + bounds.height * 0.5;
+            assert_eq!(layout.action_position_at(center_y), position);
+        }
+        let (_, first_row) = layout.action_rows().next().expect("an action row");
+        let center_y = first_row.y + first_row.height * 0.5;
+        assert!(layout.is_drag_grip_at(LogicalPoint::new(first_row.x + 1.0, center_y)));
+        assert!(!layout.is_drag_grip_at(LogicalPoint::new(first_row.right() - 1.0, center_y)));
+        assert_eq!(layout.action_position_at(0.0), 0);
+        assert_eq!(layout.action_position_at(layout.content_height_dip), 2);
     }
 
     #[test]

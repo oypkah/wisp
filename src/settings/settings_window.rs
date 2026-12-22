@@ -22,16 +22,16 @@ use windows::Win32::UI::Controls::Dialogs::{
 };
 use windows::Win32::UI::HiDpi::{AdjustWindowRectExForDpi, GetDpiForWindow};
 use windows::Win32::UI::Input::KeyboardAndMouse::{
-    GetKeyState, TME_LEAVE, TRACKMOUSEEVENT, TrackMouseEvent, VIRTUAL_KEY, VK_ESCAPE, VK_RETURN,
-    VK_SHIFT, VK_SPACE, VK_TAB,
+    GetKeyState, ReleaseCapture, SetCapture, TME_LEAVE, TRACKMOUSEEVENT, TrackMouseEvent,
+    VIRTUAL_KEY, VK_CONTROL, VK_DOWN, VK_ESCAPE, VK_RETURN, VK_SHIFT, VK_SPACE, VK_TAB, VK_UP,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
     CreateWindowExW, DefWindowProcW, GWLP_USERDATA, GetClientRect, GetWindowLongPtrW, IDC_ARROW,
-    IsWindow, LoadCursorW, PostMessageW, RegisterClassExW, SW_RESTORE, SWP_NOACTIVATE, SWP_NOMOVE,
-    SWP_NOZORDER, SetForegroundWindow, SetWindowLongPtrW, SetWindowPos,
+    IDC_SIZENS, IsWindow, LoadCursorW, PostMessageW, RegisterClassExW, SW_RESTORE, SWP_NOACTIVATE, SWP_NOMOVE,
+    SWP_NOZORDER, SetCursor, SetForegroundWindow, SetWindowLongPtrW, SetWindowPos,
     SetWindowTextW, ShowWindow, TPM_TOPALIGN,
-    WHEEL_DELTA, WINDOW_EX_STYLE, WINDOW_STYLE, WM_CLOSE, WM_DESTROY, WM_DPICHANGED, WM_ERASEBKGND, WM_KEYDOWN,
-    WM_LBUTTONUP, WM_MOUSEMOVE, WM_MOUSEWHEEL, WM_PAINT, WM_SETTINGCHANGE, WNDCLASSEXW,
+    WHEEL_DELTA, WINDOW_EX_STYLE, WINDOW_STYLE, WM_CAPTURECHANGED, WM_CLOSE, WM_DESTROY, WM_DPICHANGED, WM_ERASEBKGND, WM_KEYDOWN,
+    WM_LBUTTONDOWN, WM_LBUTTONUP, WM_MOUSEMOVE, WM_MOUSEWHEEL, WM_PAINT, WM_SETTINGCHANGE, WNDCLASSEXW,
     WS_CAPTION, WS_MINIMIZEBOX, WS_SYSMENU,
 };
 use windows::core::{BOOL, HSTRING, PCWSTR, PWSTR, Result};
@@ -76,6 +76,12 @@ const ROW_PADDING_DIP: f32 = 14.0;
 const SWATCH_DIAMETER_DIP: f32 = 14.0;
 const SWATCH_RING_DIAMETER_DIP: f32 = 20.0;
 const SWATCH_RING_WIDTH_DIP: f32 = 1.5;
+const GRIP_DOT_SIZE_DIP: f32 = 2.0;
+const GRIP_DOT_SPACING_DIP: f32 = 4.0;
+const GRIP_COLUMN_COUNT: u8 = 2;
+const GRIP_ROW_COUNT: u8 = 3;
+/// Smaller movements still count as a click.
+const DRAG_THRESHOLD_DIP: f32 = 4.0;
 const CUSTOM_COLOR_SLOT_COUNT: usize = 16;
 const EMPTY_COLOR_SLOT: COLORREF = COLORREF(0x00FF_FFFF);
 const FOCUS_STROKE_WIDTH_DIP: f32 = 2.0;
@@ -85,6 +91,15 @@ const MAXIMUM_LISTED_APPLICATIONS: usize = 30;
 const MAXIMUM_PATH_UTF16_LENGTH: usize = 1024;
 const SETTINGS_WINDOW_STYLE: WINDOW_STYLE =
     WINDOW_STYLE(WS_CAPTION.0 | WS_SYSMENU.0 | WS_MINIMIZEBOX.0);
+
+/// An action row on which the mouse button is held down.
+struct PressedAction {
+    identifier: &'static str,
+    press_y_dip: f32,
+    /// The grip only drags, so releasing it in place changes nothing.
+    is_on_grip: bool,
+    is_dragged: bool,
+}
 
 pub struct SettingsWindow {
     window: HWND,
@@ -99,6 +114,7 @@ pub struct SettingsWindow {
     hovered_index: Option<usize>,
     /// Set once the keyboard is used, so mouse users never see a focus frame.
     focused_index: Option<usize>,
+    pressed_action: Option<PressedAction>,
 }
 
 impl SettingsWindow {
@@ -133,6 +149,7 @@ impl SettingsWindow {
                 scroll_offset_dip: 0.0,
                 hovered_index: None,
                 focused_index: None,
+                pressed_action: None,
             };
             settings_window.center_on_monitor(position_hint);
             settings_window.apply_title_bar_theme();
@@ -329,14 +346,109 @@ impl SettingsWindow {
         }
     }
 
-    fn element_index_at(&self, lparam: LPARAM) -> Option<usize> {
+    fn content_point(&self, lparam: LPARAM) -> LogicalPoint {
         let scale = self.dpi_scale();
         let x = i32::from(lparam.0 as u16 as i16);
         let y = i32::from((lparam.0 >> 16) as u16 as i16);
-        self.layout.interactive_index_at(LogicalPoint::new(
+        LogicalPoint::new(
             scale.physical_to_logical_length(x),
             scale.physical_to_logical_length(y) + self.scroll_offset_dip,
-        ))
+        )
+    }
+
+    fn element_index_at(&self, lparam: LPARAM) -> Option<usize> {
+        self.layout.interactive_index_at(self.content_point(lparam))
+    }
+
+    fn command_at(&self, index: Option<usize>) -> Option<SettingsCommand> {
+        self.layout.elements.get(index?)?.command
+    }
+
+    fn move_action(&mut self, identifier: &str, new_position: usize) {
+        let mut order = self.layout.listed_actions();
+        let Some(position) = order.iter().position(|&listed| listed == identifier) else {
+            return;
+        };
+        if position == new_position || new_position >= order.len() {
+            return;
+        }
+        let moved = order.remove(position);
+        order.insert(new_position, moved);
+        self.store.update(|settings| {
+            settings.action_order = order.into_iter().map(str::to_string).collect();
+        });
+        self.rebuild_layout();
+    }
+
+    /// Keeps the keyboard focus on the moved action.
+    fn move_focused_action(&mut self, is_upwards: bool) {
+        let focused_command = self.command_at(self.focused_index);
+        let Some(SettingsCommand::ToggleAction(identifier)) = focused_command else {
+            return;
+        };
+        let actions = self.layout.listed_actions();
+        let Some(position) = actions.iter().position(|&listed| listed == identifier) else {
+            return;
+        };
+        let new_position = if is_upwards { position.checked_sub(1) } else { Some(position + 1) };
+        if let Some(new_position) = new_position {
+            self.move_action(identifier, new_position);
+            let mut elements = self.layout.elements.iter();
+            self.focused_index = elements.position(|element| element.command == focused_command);
+            self.reveal_focused_element();
+        }
+    }
+
+    fn on_mouse_pressed(&mut self, lparam: LPARAM) {
+        let command = self.command_at(self.element_index_at(lparam));
+        if let Some(SettingsCommand::ToggleAction(identifier)) = command {
+            let point = self.content_point(lparam);
+            self.pressed_action = Some(PressedAction {
+                identifier,
+                press_y_dip: point.y,
+                is_on_grip: self.layout.is_drag_grip_at(point),
+                is_dragged: false,
+            });
+            // Keeps the drag going when the pointer leaves the window.
+            unsafe {
+                SetCapture(self.window);
+            }
+        }
+    }
+
+    fn on_mouse_released(&mut self, lparam: LPARAM) {
+        let pressed_action = self.pressed_action.take();
+        if pressed_action.is_some() {
+            unsafe {
+                let _ = ReleaseCapture();
+            }
+        }
+        if pressed_action.is_some_and(|pressed| pressed.is_dragged || pressed.is_on_grip) {
+            self.redraw();
+        } else if let Some(index) = self.element_index_at(lparam) {
+            self.focused_index = None;
+            self.execute(index);
+        }
+    }
+
+    fn drag_pressed_action(&mut self, lparam: LPARAM) {
+        let y_dip = self.content_point(lparam).y;
+        let Some(pressed) = &mut self.pressed_action else {
+            return;
+        };
+        if !pressed.is_dragged {
+            if (y_dip - pressed.press_y_dip).abs() < DRAG_THRESHOLD_DIP {
+                return;
+            }
+            pressed.is_dragged = true;
+            self.focused_index = None;
+            unsafe {
+                SetCursor(LoadCursorW(None, IDC_SIZENS).ok());
+            }
+        }
+        let identifier = pressed.identifier;
+        self.move_action(identifier, self.layout.action_position_at(y_dip));
+        self.redraw();
     }
 
     fn execute(&mut self, index: usize) {
@@ -490,6 +602,9 @@ impl SettingsWindow {
                     self.execute(index);
                 }
             }
+            VK_UP | VK_DOWN if unsafe { GetKeyState(i32::from(VK_CONTROL.0)) } < 0 => {
+                self.move_focused_action(key == VK_UP);
+            }
             // Posted, because closing destroys this very object.
             VK_ESCAPE => unsafe {
                 let _ = PostMessageW(Some(self.window), WM_CLOSE, WPARAM(0), LPARAM(0));
@@ -525,16 +640,19 @@ impl SettingsWindow {
         match message_id {
             WM_PAINT => self.paint(),
             WM_ERASEBKGND => return Some(LRESULT(1)),
-            WM_MOUSEMOVE => self.on_mouse_moved(lparam),
+            WM_MOUSEMOVE => {
+                self.on_mouse_moved(lparam);
+                self.drag_pressed_action(lparam);
+            }
             WM_MOUSELEAVE => {
                 self.hovered_index = None;
                 self.redraw();
             }
-            WM_LBUTTONUP => {
-                if let Some(index) = self.element_index_at(lparam) {
-                    self.focused_index = None;
-                    self.execute(index);
-                }
+            WM_LBUTTONDOWN => self.on_mouse_pressed(lparam),
+            WM_LBUTTONUP => self.on_mouse_released(lparam),
+            WM_CAPTURECHANGED => {
+                self.pressed_action = None;
+                self.redraw();
             }
             WM_MOUSEWHEEL => {
                 let wheel_delta = f32::from((wparam.0 >> 16) as u16 as i16);
@@ -599,6 +717,11 @@ impl SettingsWindow {
         unsafe { render_target.Resize(&size)? };
 
         let colors = self.theme_colors();
+        let dragged_action = self
+            .pressed_action
+            .as_ref()
+            .filter(|pressed| pressed.is_dragged)
+            .map(|pressed| SettingsCommand::ToggleAction(pressed.identifier));
         Direct2dCanvas::draw_onto_window(
             &render_target,
             &self.factories,
@@ -607,7 +730,10 @@ impl SettingsWindow {
             colors.window_background,
             |canvas| {
                 for (index, element) in self.layout.elements.iter().enumerate() {
-                    let is_hovered = self.hovered_index == Some(index);
+                    let is_hovered = match dragged_action {
+                        Some(_) => element.command == dragged_action,
+                        None => self.hovered_index == Some(index),
+                    };
                     draw_element(canvas, element, is_hovered, &colors);
                 }
                 if let Some(index) = self.focused_index {
@@ -659,7 +785,7 @@ fn from_color_reference(reference: COLORREF) -> RgbaColor {
 fn build_layout(store: &SettingsStore, action_registry: &ActionRegistry) -> SettingsLayout {
     let settings = store.current();
     let text = resolve_ui_text(settings.language);
-    let actions = action_registry.action_summaries(text);
+    let actions = action_registry.action_summaries(text, &settings.action_order);
     SettingsLayout::build(&settings, &actions, starts_with_windows(), text)
 }
 
@@ -721,6 +847,7 @@ fn draw_element(
             }
             draw_toggle(canvas, bounds, *is_on, colors);
         }
+        ElementVisual::DragGrip => draw_drag_grip(canvas, bounds, colors.secondary_text),
         ElementVisual::Segment { text, is_selected } => {
             let background = if *is_selected {
                 Some(colors.accent)
@@ -776,6 +903,25 @@ fn draw_element(
                 colors.primary_text,
                 TextAlignment::Leading,
             );
+        }
+    }
+}
+
+fn draw_drag_grip(canvas: &Direct2dCanvas<'_>, bounds: LogicalRect, color: RgbaColor) {
+    let length = |dot_count: u8| {
+        f32::from(dot_count - 1) * GRIP_DOT_SPACING_DIP + GRIP_DOT_SIZE_DIP
+    };
+    let left = bounds.x + (bounds.width - length(GRIP_COLUMN_COUNT)) * 0.5;
+    let top = bounds.y + (bounds.height - length(GRIP_ROW_COUNT)) * 0.5;
+    for column in 0..GRIP_COLUMN_COUNT {
+        for row in 0..GRIP_ROW_COUNT {
+            let dot = LogicalRect::new(
+                left + f32::from(column) * GRIP_DOT_SPACING_DIP,
+                top + f32::from(row) * GRIP_DOT_SPACING_DIP,
+                GRIP_DOT_SIZE_DIP,
+                GRIP_DOT_SIZE_DIP,
+            );
+            canvas.fill_rounded_rectangle(dot, GRIP_DOT_SIZE_DIP * 0.5, color);
         }
     }
 }
@@ -977,7 +1123,7 @@ mod tests {
         for language in UiLanguage::ALL {
             let text = language.text();
             factories.set_text_locale(text.locale_name);
-            let actions = registry.action_summaries(text);
+            let actions = registry.action_summaries(text, &[]);
             let layout = SettingsLayout::build(&UserSettings::default(), &actions, false, text);
             for (index, element) in layout.elements.iter().enumerate() {
                 let (label, font_size, is_bold) = match &element.visual {

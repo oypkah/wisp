@@ -41,11 +41,10 @@ impl ActionRegistry {
 
     pub fn with_default_actions() -> Self {
         let mut registry = Self::empty();
-        // Contextual smart actions appear first on the left side of the pill.
+        // The default order on the bar. Contextual actions come first.
         registry.register(Box::new(MathEvaluationAction));
         registry.register(Box::new(ColorPreviewAction));
         registry.register(Box::new(OpenTargetAction));
-        // Universal actions follow after a subtle visual separator.
         registry.register(Box::new(CutTextAction));
         registry.register(Box::new(CopyTextAction));
         registry.register(Box::new(PasteTextAction));
@@ -67,11 +66,24 @@ impl ActionRegistry {
         }
     }
 
-    pub fn action_summaries(&self, text: &UiText) -> Vec<ActionSummary> {
-        self.registered_actions
-            .iter()
-            .filter(|action| !action.is_permanent())
-            .map(|action| ActionSummary {
+    /// Actions missing from `action_order` keep their default order at the end.
+    fn ordered_actions(&self, action_order: &[String]) -> Vec<(usize, &dyn SelectionAction)> {
+        let mut actions: Vec<(usize, &dyn SelectionAction)> =
+            self.registered_actions.iter().map(Box::as_ref).enumerate().collect();
+        actions.sort_by_key(|(_, action)| {
+            action_order
+                .iter()
+                .position(|identifier| identifier == action.identifier())
+                .unwrap_or(action_order.len())
+        });
+        actions
+    }
+
+    pub fn action_summaries(&self, text: &UiText, action_order: &[String]) -> Vec<ActionSummary> {
+        self.ordered_actions(action_order)
+            .into_iter()
+            .filter(|(_, action)| !action.is_permanent())
+            .map(|(_, action)| ActionSummary {
                 identifier: action.identifier(),
                 label: action.settings_label(text),
                 glyph: action.settings_glyph(),
@@ -83,13 +95,14 @@ impl ActionRegistry {
         &self,
         context: &SelectionContext,
         text: &UiText,
+        action_order: &[String],
         is_action_enabled: impl Fn(&str) -> bool,
     ) -> Vec<EvaluatedActionItem> {
-        let mut contextual_items = Vec::new();
-        let mut universal_items = Vec::new();
+        let mut items: Vec<EvaluatedActionItem> = Vec::new();
         let mut permanent_items = Vec::new();
+        let mut is_previous_contextual = None;
 
-        for (index, action) in self.registered_actions.iter().enumerate() {
+        for (index, action) in self.ordered_actions(action_order) {
             if !action.is_permanent() && !is_action_enabled(action.identifier()) {
                 continue;
             }
@@ -100,22 +113,19 @@ impl ActionRegistry {
                 };
                 if action.is_permanent() {
                     permanent_items.push(evaluated_item);
-                } else if action.is_contextual_highlight() {
-                    contextual_items.push(evaluated_item);
-                } else {
-                    universal_items.push(evaluated_item);
+                    continue;
                 }
+                // A subtle line sets contextual actions apart from universal ones.
+                let is_contextual = action.is_contextual_highlight();
+                if let Some(previous_item) = items.last_mut() {
+                    previous_item.descriptor.show_trailing_separator =
+                        is_previous_contextual != Some(is_contextual);
+                }
+                is_previous_contextual = Some(is_contextual);
+                items.push(evaluated_item);
             }
         }
 
-        if let Some(last_contextual) = contextual_items.last_mut()
-            && !universal_items.is_empty()
-        {
-            last_contextual.descriptor.show_trailing_separator = true;
-        }
-
-        let mut items = contextual_items;
-        items.extend(universal_items);
         // Permanent actions alone are no reason to open the bar.
         if let Some(last_item) = items.last_mut() {
             last_item.descriptor.show_trailing_separator = !permanent_items.is_empty();
@@ -153,7 +163,7 @@ mod tests {
         let context = SelectionContext::try_new("100 + 25".to_string(), PhysicalPoint::new(0, 0))
             .expect("valid selection");
 
-        let items = registry.evaluate_for_selection(&context, &ENGLISH, |_| true);
+        let items = registry.evaluate_for_selection(&context, &ENGLISH, &[], |_| true);
         assert_eq!(items[0].descriptor.action_identifier, ACTION_ID_MATH_EVALUATION);
         assert!(items[0].descriptor.show_trailing_separator);
         assert!(
@@ -175,7 +185,7 @@ mod tests {
         registry.register(Box::new(CopyTextAction));
         let context = SelectionContext::try_new("hello".to_string(), PhysicalPoint::new(0, 0))
             .expect("valid selection");
-        assert_eq!(registry.evaluate_for_selection(&context, &ENGLISH, |_| true).len(), 1);
+        assert_eq!(registry.evaluate_for_selection(&context, &ENGLISH, &[], |_| true).len(), 1);
     }
 
     fn identifiers_for(
@@ -186,7 +196,7 @@ mod tests {
             .expect("valid selection")
             .with_editability(editability);
         ActionRegistry::with_default_actions()
-            .evaluate_for_selection(&context, &ENGLISH, is_enabled)
+            .evaluate_for_selection(&context, &ENGLISH, &[], is_enabled)
             .iter()
             .map(|item| item.descriptor.action_identifier)
             .collect()
@@ -222,7 +232,7 @@ mod tests {
         }
         assert!(
             ActionRegistry::with_default_actions()
-                .action_summaries(&ENGLISH)
+                .action_summaries(&ENGLISH, &[])
                 .iter()
                 .all(|summary| summary.identifier != ACTION_ID_OPEN_SETTINGS)
         );
@@ -234,12 +244,35 @@ mod tests {
     }
 
     #[test]
+    fn the_chosen_order_applies_to_the_bar_and_the_settings() {
+        let registry = ActionRegistry::with_default_actions();
+        let context = SelectionContext::try_new("100 + 25".to_string(), PhysicalPoint::new(0, 0))
+            .expect("valid selection");
+        let order = [ACTION_ID_COPY_TEXT, "removed_action", ACTION_ID_MATH_EVALUATION]
+            .map(str::to_string);
+
+        let items = registry.evaluate_for_selection(&context, &ENGLISH, &order, |_| true);
+        assert_eq!(items[0].descriptor.action_identifier, ACTION_ID_COPY_TEXT);
+        assert_eq!(items[1].descriptor.action_identifier, ACTION_ID_MATH_EVALUATION);
+        assert!(items[0].descriptor.show_trailing_separator);
+        assert!(items[1].descriptor.show_trailing_separator);
+        assert!(!items[2].descriptor.show_trailing_separator);
+        let last_item = items.last().expect("settings button");
+        assert_eq!(last_item.descriptor.action_identifier, ACTION_ID_OPEN_SETTINGS);
+
+        let summaries = registry.action_summaries(&ENGLISH, &order);
+        assert_eq!(summaries[0].identifier, ACTION_ID_COPY_TEXT);
+        assert_eq!(summaries[1].identifier, ACTION_ID_MATH_EVALUATION);
+        assert_eq!(summaries.len(), registry.action_summaries(&ENGLISH, &[]).len());
+    }
+
+    #[test]
     fn buttons_use_the_chosen_language() {
         let context = SelectionContext::try_new("hello".to_string(), PhysicalPoint::new(0, 0))
             .expect("valid selection");
         let registry = ActionRegistry::with_default_actions();
         for text in [&ENGLISH, &TURKISH] {
-            let items = registry.evaluate_for_selection(&context, text, |_| true);
+            let items = registry.evaluate_for_selection(&context, text, &[], |_| true);
             assert_eq!(items[0].descriptor.tooltip, text.tooltip_cut);
         }
     }
