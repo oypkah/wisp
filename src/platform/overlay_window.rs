@@ -18,7 +18,7 @@ use windows::Win32::UI::WindowsAndMessaging::{
     WM_MOUSEACTIVATE, WNDCLASSEXW, WS_EX_LAYERED, WS_EX_NOACTIVATE, WS_EX_NOREDIRECTIONBITMAP,
     WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_EX_TRANSPARENT, WS_POPUP,
 };
-use windows::core::{BOOL, Result};
+use windows::core::{BOOL, PCWSTR, Result};
 
 use crate::constants::layout_metrics::{PILL_ARROW_HALF_WIDTH_DIP, PILL_ARROW_HEIGHT_DIP};
 use crate::constants::window_identifiers::{
@@ -57,7 +57,7 @@ pub struct OverlayWindow {
 }
 
 impl OverlayWindow {
-    pub fn create() -> Result<Self> {
+    pub fn create(class_name: PCWSTR) -> Result<Self> {
         unsafe {
             let module_instance = GetModuleHandleW(None)?;
             let window_class = WNDCLASSEXW {
@@ -66,7 +66,7 @@ impl OverlayWindow {
                 lpfnWndProc: Some(overlay_window_procedure),
                 hInstance: module_instance.into(),
                 hCursor: LoadCursorW(None, IDC_ARROW)?,
-                lpszClassName: OVERLAY_WINDOW_CLASS_NAME,
+                lpszClassName: class_name,
                 ..Default::default()
             };
             RegisterClassExW(&window_class);
@@ -80,7 +80,7 @@ impl OverlayWindow {
 
             let window_handle = CreateWindowExW(
                 extended_styles,
-                OVERLAY_WINDOW_CLASS_NAME,
+                class_name,
                 OVERLAY_WINDOW_TITLE,
                 WS_POPUP,
                 0,

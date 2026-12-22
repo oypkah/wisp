@@ -30,7 +30,7 @@ impl MathEvaluationAction {
         let trimmed = raw_input.trim().trim_end_matches('=').trim();
         let is_explicit_calculation = raw_input.trim_end().ends_with('=');
         if trimmed.is_empty()
-            || trimmed.contains('\n')
+            || trimmed.contains(['\n', '\r'])
             || (!is_explicit_calculation && Self::looks_like_code_or_date(trimmed))
         {
             return None;
@@ -403,6 +403,13 @@ impl<'a> ArithmeticParser<'a> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn numbers_on_separate_lines_are_not_a_calculation() {
+        for text in ["120\n-30", "120\r-30", "120\r\n-30"] {
+            assert_eq!(MathEvaluationAction::evaluate_expression(text), None, "{text:?}");
+        }
+    }
 
     #[test]
     fn evaluates_arithmetic_with_precedence_and_parentheses() {

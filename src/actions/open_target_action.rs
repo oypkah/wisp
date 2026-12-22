@@ -18,6 +18,11 @@ use crate::platform::display_environment::is_network_drive;
 const NETWORK_PATH_PREFIX: &str = r"\\";
 const CHARACTERS_INVALID_IN_PATHS: &[char] = &['"', '<', '>', '|', '?', '*'];
 
+/// A quote could end the address on the command line of a browser.
+fn is_invalid_in_url(character: char) -> bool {
+    character == '"' || character.is_whitespace()
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 enum DetectedTarget {
     WebUrl(String),
@@ -37,14 +42,14 @@ impl OpenTargetAction {
 
         let lower = stripped.to_ascii_lowercase();
         if (lower.starts_with(SCHEME_HTTPS_PREFIX) || lower.starts_with(SCHEME_HTTP_PREFIX))
-            && !stripped.chars().any(char::is_whitespace)
+            && !stripped.contains(is_invalid_in_url)
             && stripped.contains('.')
         {
             return Some(DetectedTarget::WebUrl(stripped.to_string()));
         }
 
         if lower.starts_with(DOMAIN_WWW_PREFIX)
-            && !stripped.chars().any(char::is_whitespace)
+            && !stripped.contains(is_invalid_in_url)
             && stripped[DOMAIN_WWW_PREFIX.len()..].contains('.')
         {
             return Some(DetectedTarget::WebUrl(format!(
@@ -180,6 +185,13 @@ mod tests {
             ))
         );
         assert!(OpenTargetAction::classify_target("just some selected sentence").is_none());
+    }
+
+    #[test]
+    fn addresses_with_a_quote_or_a_space_are_not_opened() {
+        for text in ["https://a.com\"--flag", "www.a.com\"--flag", "https://a.com b"] {
+            assert!(OpenTargetAction::classify_target(text).is_none(), "{text}");
+        }
     }
 
     #[test]

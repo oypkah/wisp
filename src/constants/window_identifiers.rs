@@ -5,6 +5,8 @@ use windows::core::{PCWSTR, w};
 
 pub const SINGLE_INSTANCE_MUTEX_NAME: PCWSTR = w!("Local\\WispSingleInstanceMutex");
 pub const OVERLAY_WINDOW_CLASS_NAME: PCWSTR = w!("WispOverlayWindowClass");
+/// Not the class of the bar, by which a second instance finds the first one.
+pub const TOOLTIP_WINDOW_CLASS_NAME: PCWSTR = w!("WispTooltipWindowClass");
 pub const OVERLAY_WINDOW_TITLE: PCWSTR = w!("Wisp");
 pub const SETTINGS_WINDOW_CLASS_NAME: PCWSTR = w!("WispSettingsWindowClass");
 pub const WELCOME_WINDOW_CLASS_NAME: PCWSTR = w!("WispWelcomeWindowClass");

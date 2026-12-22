@@ -11,7 +11,7 @@ Only the [latest version](https://github.com/oypkah/wisp/releases/latest) receiv
 ## What Wisp has access to
 
 - **Selected text.** It is read after you select it with the mouse, and it is not stored or logged.
-- **Clipboard.** Wisp uses it for some applications and for replacing text, and then puts your own contents back.
+- **Clipboard.** Wisp uses it for some applications and for replacing text, and then puts your own contents back. In applications where it has to simulate a copy, the selected text can also appear in the clipboard history of Windows.
 - **Mouse.** Wisp listens to it while it runs, to notice when you have selected something.
 - **Keyboard.** Wisp listens to it only while the bar is open, while you record a new shortcut, and while another application holds the shortcut for reading text from the screen.
 - **Internet.** Wisp makes no connections itself. The README lists [what your browser gets](README.md#what-goes-online) when you click a button that opens it.

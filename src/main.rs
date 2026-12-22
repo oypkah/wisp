@@ -27,7 +27,9 @@ use windows::core::{HSTRING, Result};
 
 use crate::actions::action_registry::ActionRegistry;
 use crate::application::ApplicationController;
-use crate::constants::window_identifiers::{OVERLAY_WINDOW_TITLE, SINGLE_INSTANCE_MUTEX_NAME};
+use crate::constants::window_identifiers::{
+    OVERLAY_WINDOW_CLASS_NAME, OVERLAY_WINDOW_TITLE, SINGLE_INSTANCE_MUTEX_NAME,
+};
 use crate::platform::overlay_window::OverlayWindow;
 use crate::platform::startup_registration::set_starts_with_windows;
 use crate::platform::user_locale::resolve_ui_text;
@@ -112,7 +114,7 @@ fn main() {
 }
 
 fn start_application(settings_store: SettingsStore) -> Result<()> {
-    let overlay_window = OverlayWindow::create()?;
+    let overlay_window = OverlayWindow::create(OVERLAY_WINDOW_CLASS_NAME)?;
 
     let selection_reader = FallbackChainSelectionReader::new(vec![
         Box::new(UiAutomationSelectionReader::new()),

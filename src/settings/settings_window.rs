@@ -116,6 +116,9 @@ pub struct SettingsWindow {
     hovered_index: Option<usize>,
     /// Set once the keyboard is used, so mouse users never see a focus frame.
     focused_index: Option<usize>,
+    /// Executed only if the mouse button is also released there. A file dialog
+    /// closed with a double click leaves the release to the window below it.
+    pressed_command: Option<SettingsCommand>,
     pressed_action: Option<PressedAction>,
     shortcut_field_state: ShortcutFieldState,
 }
@@ -154,6 +157,7 @@ impl SettingsWindow {
                 scroll_offset_dip: 0.0,
                 hovered_index: None,
                 focused_index: None,
+                pressed_command: None,
                 pressed_action: None,
                 shortcut_field_state: ShortcutFieldState::Idle,
             };
@@ -356,6 +360,7 @@ impl SettingsWindow {
 
     fn on_mouse_pressed(&mut self, lparam: LPARAM) {
         let command = self.command_at(self.element_index_at(lparam));
+        self.pressed_command = command;
         if command != Some(SettingsCommand::RecordShortcut) {
             self.stop_recording_shortcut();
         }
@@ -375,6 +380,7 @@ impl SettingsWindow {
     }
 
     fn on_mouse_released(&mut self, lparam: LPARAM) {
+        let pressed_command = self.pressed_command.take();
         let pressed_action = self.pressed_action.take();
         if pressed_action.is_some() {
             unsafe {
@@ -383,7 +389,9 @@ impl SettingsWindow {
         }
         if pressed_action.is_some_and(|pressed| pressed.is_dragged || pressed.is_on_grip) {
             self.redraw();
-        } else if let Some(index) = self.element_index_at(lparam) {
+        } else if let Some(index) = self.element_index_at(lparam)
+            && self.command_at(Some(index)) == pressed_command
+        {
             self.focused_index = None;
             self.execute(index);
         }

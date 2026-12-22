@@ -6,6 +6,7 @@ use crate::constants::layout_metrics::{
     TOOLTIP_CORNER_RADIUS_DIP, TOOLTIP_GAP_DIP, TOOLTIP_HEIGHT_DIP, TOOLTIP_HORIZONTAL_PADDING_DIP,
 };
 use crate::constants::theme_palette::{ThemeColors, TOOLTIP_FONT_SIZE_DIP};
+use crate::constants::window_identifiers::TOOLTIP_WINDOW_CLASS_NAME;
 use crate::domain::bubble_shape::{ArrowEdge, BubbleShape};
 use crate::domain::geometry::{LogicalRect, PhysicalRect, place_tooltip};
 use crate::platform::display_environment::MonitorDescriptor;
@@ -31,7 +32,7 @@ pub struct TooltipWindow {
 
 impl TooltipWindow {
     pub fn create(graphics: &GraphicsDevice) -> Result<Self> {
-        let window = OverlayWindow::create()?;
+        let window = OverlayWindow::create(TOOLTIP_WINDOW_CLASS_NAME)?;
         let glass_surface = CompositionGlassSurface::attach_to_window(graphics, window.handle())?;
         Ok(Self {
             window,
