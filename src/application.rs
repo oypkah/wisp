@@ -7,7 +7,7 @@ use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, POINT, WPARAM};
 use windows::Win32::UI::Controls::WM_MOUSELEAVE;
 use windows::Win32::UI::Input::KeyboardAndMouse::{TME_LEAVE, TRACKMOUSEEVENT, TrackMouseEvent};
 use windows::Win32::UI::WindowsAndMessaging::{
-    GetCursorPos, WM_CONTEXTMENU, WM_LBUTTONUP, WM_MOUSEMOVE, WM_RBUTTONUP,
+    GetCursorPos, PostMessageW, WM_CONTEXTMENU, WM_LBUTTONUP, WM_MOUSEMOVE, WM_RBUTTONUP,
 };
 use windows::core::Result;
 
@@ -19,8 +19,9 @@ use crate::constants::layout_metrics::{
 };
 use crate::constants::theme_palette::ThemeColors;
 use crate::constants::window_identifiers::{
-    WM_APP_DISMISS_OVERLAY, WM_APP_LANGUAGE_CHANGED, WM_APP_SELECTION_GESTURE,
-    WM_APP_SELECTION_READY, WM_APP_TRAY_ICON_EVENT,
+    WM_APP_DISMISS_OVERLAY, WM_APP_LANGUAGE_CHANGED, WM_APP_OPEN_SETTINGS,
+    WM_APP_PRACTICE_SUCCEEDED, WM_APP_SELECTION_GESTURE, WM_APP_SELECTION_READY,
+    WM_APP_TRAY_ICON_EVENT,
 };
 use crate::domain::bubble_shape::{ArrowEdge, BubbleShape};
 use crate::domain::geometry::{
@@ -51,6 +52,7 @@ use crate::selection::selection_worker::{
 };
 use crate::settings::settings_store::SettingsStore;
 use crate::settings::settings_window::SettingsWindow;
+use crate::welcome::welcome_window::WelcomeWindow;
 
 struct ActiveOverlaySession {
     selection: ExtractedSelection,
@@ -87,6 +89,7 @@ pub struct ApplicationController {
     selection_worker: SelectionWorker,
     settings_store: Rc<SettingsStore>,
     settings_window_handle: Option<HWND>,
+    welcome_window_handle: Option<HWND>,
     active_session: Option<ActiveOverlaySession>,
     is_paused: bool,
 }
@@ -107,6 +110,14 @@ impl ApplicationController {
         let tray_icon = SystemTrayIcon::create(overlay_window_handle, text)?;
         let mouse_detector = MouseSelectionDetector::install(overlay_window_handle)?;
 
+        let settings_store = Rc::new(settings_store);
+        let welcome_window_handle = if settings_store.current().is_welcome_completed {
+            None
+        } else {
+            let factories = graphics_device.factories.clone();
+            WelcomeWindow::open(cursor_position(), factories, Rc::clone(&settings_store)).ok()
+        };
+
         Ok(Self {
             overlay_window_handle,
             graphics_device,
@@ -116,8 +127,9 @@ impl ApplicationController {
             _mouse_detector: mouse_detector,
             action_registry: Rc::new(action_registry),
             selection_worker: SelectionWorker::start(overlay_window_handle, selection_reader),
-            settings_store: Rc::new(settings_store),
+            settings_store,
             settings_window_handle: None,
+            welcome_window_handle,
             active_session: None,
             is_paused: false,
         })
@@ -133,7 +145,8 @@ impl ApplicationController {
         }
 
         let snapshot = MouseSelectionDetector::read_latest_gesture_snapshot();
-        if self.is_window_excluded(HWND(snapshot.source_window_handle as *mut _)) {
+        let source_window = HWND(snapshot.source_window_handle as *mut _);
+        if self.is_window_excluded(source_window, snapshot.cursor_point) {
             return;
         }
         self.selection_worker.request_extraction(ExtractionRequest {
@@ -142,9 +155,11 @@ impl ApplicationController {
         });
     }
 
-    fn is_window_excluded(&self, window: HWND) -> bool {
+    fn is_window_excluded(&self, window: HWND, cursor_point: PhysicalPoint) -> bool {
         if is_own_window(window) {
-            return true;
+            return !self.welcome_window_handle.is_some_and(|welcome_window| {
+                WelcomeWindow::is_practice_gesture(welcome_window, window, cursor_point)
+            });
         }
         let settings = self.settings_store.current();
         !settings.excluded_applications().is_empty()
@@ -196,6 +211,19 @@ impl ApplicationController {
             MouseSelectionDetector::update_overlay_visibility(false, None);
             OverlayWindow::hide(self.overlay_window_handle);
             return;
+        }
+
+        if let Some(welcome_window) = self.welcome_window_handle
+            && welcome_window.0 as isize == selection.target_window_handle
+        {
+            unsafe {
+                let _ = PostMessageW(
+                    Some(welcome_window),
+                    WM_APP_PRACTICE_SUCCEEDED,
+                    WPARAM(0),
+                    LPARAM(0),
+                );
+            }
         }
 
         self.active_session = Some(ActiveOverlaySession {
@@ -350,13 +378,9 @@ impl ApplicationController {
     }
 
     fn open_settings(&mut self) {
-        let mut cursor = POINT::default();
-        unsafe {
-            let _ = GetCursorPos(&mut cursor);
-        }
         self.settings_window_handle = SettingsWindow::open(
             self.settings_window_handle,
-            PhysicalPoint::new(cursor.x, cursor.y),
+            cursor_position(),
             self.graphics_device.factories.clone(),
             Rc::clone(&self.settings_store),
             Rc::clone(&self.action_registry),
@@ -395,6 +419,14 @@ impl ApplicationController {
         OverlayWindow::hide(self.overlay_window_handle);
         Some(session)
     }
+}
+
+fn cursor_position() -> PhysicalPoint {
+    let mut cursor = POINT::default();
+    unsafe {
+        let _ = GetCursorPos(&mut cursor);
+    }
+    PhysicalPoint::new(cursor.x, cursor.y)
 }
 
 /// Positions the bar near the cursor and aims its arrow at the selection.
@@ -440,6 +472,7 @@ impl WindowMessageHandler for ApplicationController {
                 self.dismiss_overlay();
             }
             WM_APP_TRAY_ICON_EVENT => self.on_tray_interaction((lparam.0 as u32) & 0xFFFF),
+            WM_APP_OPEN_SETTINGS => self.open_settings(),
             WM_APP_LANGUAGE_CHANGED => {
                 self.tray_icon.update_tooltip(self.is_paused, self.ui_text());
             }

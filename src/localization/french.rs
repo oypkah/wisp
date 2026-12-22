@@ -46,4 +46,10 @@ pub const FRENCH: UiText = UiText {
     settings_add_application: "Ajouter une application",
     settings_browse_application: "Choisir une autre application",
     settings_application_file_filter: "Applications (*.exe)\0*.exe\0\0",
+    welcome_title: "Wisp est prêt",
+    welcome_subtitle: "Sélectionnez du texte : une barre s'ouvre à côté.",
+    welcome_practice_hint: "Sélectionnez ce calcul avec la souris.",
+    welcome_practice_done: "C'est tout. Cela marche aussi dans les autres applications.",
+    welcome_location: "Wisp se trouve près de l'horloge. Cliquez sur son icône pour ouvrir les paramètres. Si vous ne la voyez pas, cliquez d'abord sur la flèche ^.",
+    welcome_close: "Compris",
 };

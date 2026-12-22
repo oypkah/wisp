@@ -6,3 +6,4 @@ pub mod composition_glass_surface;
 pub mod direct2d_canvas;
 pub mod graphics_device;
 pub mod tooltip_window;
+pub mod window_painter;

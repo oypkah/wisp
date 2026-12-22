@@ -11,6 +11,7 @@ mod platform;
 mod rendering;
 mod selection;
 mod settings;
+mod welcome;
 
 use windows::Win32::Foundation::{CloseHandle, ERROR_ALREADY_EXISTS, GetLastError, HANDLE};
 use windows::Win32::System::Com::{COINIT_APARTMENTTHREADED, CoInitializeEx, CoUninitialize};
@@ -83,6 +84,7 @@ fn main() {
     }
 
     let Some(_instance_guard) = SingleInstanceGuard::try_acquire() else {
+        OverlayWindow::open_settings_of_running_instance();
         return;
     };
 

@@ -12,7 +12,7 @@ use windows::Win32::Graphics::DirectWrite::{
     DWRITE_FONT_STRETCH_NORMAL, DWRITE_FONT_STYLE_NORMAL, DWRITE_FONT_WEIGHT,
     DWRITE_MEASURING_MODE_NATURAL, DWRITE_PARAGRAPH_ALIGNMENT_CENTER,
     DWRITE_TEXT_ALIGNMENT_CENTER, DWRITE_TEXT_ALIGNMENT_LEADING, DWRITE_WORD_WRAPPING_NO_WRAP,
-    IDWriteTextFormat,
+    DWRITE_WORD_WRAPPING_WRAP, IDWriteTextFormat,
 };
 use windows::Win32::System::WinRT::Composition::ICompositionDrawingSurfaceInterop;
 use windows::core::{Interface, PCWSTR, Result};
@@ -222,6 +222,19 @@ impl<'a> Direct2dCanvas<'a> {
         }
     }
 
+    /// Breaks the text into lines and centers them vertically.
+    pub fn draw_wrapped_text(
+        &self,
+        text: &str,
+        bounds: LogicalRect,
+        font_size_dip: f32,
+        color: RgbaColor,
+    ) {
+        if let Ok(format) = create_wrapped_text_format(self.factories, font_size_dip) {
+            self.draw_utf16_with_format(text, bounds, &format, color);
+        }
+    }
+
     pub fn draw_centered_icon(
         &self,
         glyph: char,
@@ -307,6 +320,41 @@ pub fn measure_single_line_text_width_dip(
             0.0
         }
     }
+}
+
+#[cfg(test)]
+pub fn measure_wrapped_text_height_dip(
+    factories: &DrawingFactories,
+    text: &str,
+    font_size_dip: f32,
+    width_dip: f32,
+) -> f32 {
+    let format = create_wrapped_text_format(factories, font_size_dip).expect("text format");
+    let utf16_units: Vec<u16> = text.encode_utf16().collect();
+    let mut metrics = Default::default();
+    unsafe {
+        factories
+            .directwrite
+            .CreateTextLayout(&utf16_units, &format, width_dip, f32::MAX)
+            .and_then(|layout| layout.GetMetrics(&mut metrics))
+            .expect("text metrics");
+    }
+    metrics.height
+}
+
+fn create_wrapped_text_format(
+    factories: &DrawingFactories,
+    font_size_dip: f32,
+) -> Result<IDWriteTextFormat> {
+    let format = create_text_format(
+        factories,
+        UI_TEXT_FONT_FAMILY,
+        font_size_dip,
+        FONT_WEIGHT_REGULAR,
+        TextAlignment::Leading,
+    )?;
+    unsafe { format.SetWordWrapping(DWRITE_WORD_WRAPPING_WRAP)? };
+    Ok(format)
 }
 
 fn create_text_format(

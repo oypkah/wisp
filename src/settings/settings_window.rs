@@ -5,28 +5,19 @@ use std::path::Path;
 use std::rc::Rc;
 
 use windows::Win32::Foundation::{COLORREF, HWND, LPARAM, LRESULT, POINT, RECT, WPARAM};
-use windows::Win32::Graphics::Direct2D::Common::{
-    D2D_SIZE_U, D2D1_ALPHA_MODE_IGNORE, D2D1_PIXEL_FORMAT,
-};
-use windows::Win32::Graphics::Direct2D::{
-    D2D1_HWND_RENDER_TARGET_PROPERTIES, D2D1_RENDER_TARGET_PROPERTIES, ID2D1HwndRenderTarget,
-};
-use windows::Win32::Graphics::Dwm::{DWMWA_USE_IMMERSIVE_DARK_MODE, DwmSetWindowAttribute};
-use windows::Win32::Graphics::Dxgi::Common::DXGI_FORMAT_B8G8R8A8_UNORM;
-use windows::Win32::Graphics::Gdi::{ClientToScreen, InvalidateRect, ValidateRect};
+use windows::Win32::Graphics::Gdi::ClientToScreen;
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::UI::Controls::WM_MOUSELEAVE;
 use windows::Win32::UI::Controls::Dialogs::{
     CC_FULLOPEN, CC_RGBINIT, CHOOSECOLORW, ChooseColorW, GetOpenFileNameW, OFN_FILEMUSTEXIST,
     OFN_NOCHANGEDIR, OPENFILENAMEW,
 };
-use windows::Win32::UI::HiDpi::{AdjustWindowRectExForDpi, GetDpiForWindow};
 use windows::Win32::UI::Input::KeyboardAndMouse::{
     GetKeyState, ReleaseCapture, SetCapture, TME_LEAVE, TRACKMOUSEEVENT, TrackMouseEvent,
     VIRTUAL_KEY, VK_CONTROL, VK_DOWN, VK_ESCAPE, VK_RETURN, VK_SHIFT, VK_SPACE, VK_TAB, VK_UP,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
-    CreateWindowExW, DefWindowProcW, GWLP_USERDATA, GetClientRect, GetWindowLongPtrW, IDC_ARROW,
+    CreateWindowExW, DefWindowProcW, GWLP_USERDATA, GetWindowLongPtrW, IDC_ARROW,
     IDC_SIZENS, IsWindow, LoadCursorW, PostMessageW, RegisterClassExW, SW_RESTORE, SWP_NOACTIVATE, SWP_NOMOVE,
     SWP_NOZORDER, SetCursor, SetForegroundWindow, SetWindowLongPtrW, SetWindowPos,
     SetWindowTextW, ShowWindow, TPM_TOPALIGN,
@@ -34,10 +25,9 @@ use windows::Win32::UI::WindowsAndMessaging::{
     WM_LBUTTONDOWN, WM_LBUTTONUP, WM_MOUSEMOVE, WM_MOUSEWHEEL, WM_PAINT, WM_SETTINGCHANGE, WNDCLASSEXW,
     WS_CAPTION, WS_MINIMIZEBOX, WS_SYSMENU,
 };
-use windows::core::{BOOL, HSTRING, PCWSTR, PWSTR, Result};
+use windows::core::{HSTRING, PCWSTR, PWSTR, Result};
 
 use crate::actions::action_registry::ActionRegistry;
-use crate::constants::layout_metrics::STANDARD_WINDOWS_DPI;
 use crate::constants::theme_palette::{
     GLYPH_ADD, GLYPH_CHEVRON_DOWN, GLYPH_REMOVE, RgbaColor, ThemeColors,
 };
@@ -48,6 +38,10 @@ use crate::localization::ui_text::UiText;
 use crate::platform::application_catalog::list_running_applications;
 use crate::platform::application_icon::load_application_icon;
 use crate::platform::display_environment::query_monitor_at_point;
+use crate::platform::native_window::{
+    apply_suggested_bounds, apply_title_bar_theme, center_on_monitor, client_size_px,
+    from_color_reference, outer_size_px, request_redraw, to_color_reference, window_dpi_scale,
+};
 use crate::platform::popup_menu::{MenuEntry, show_popup_menu};
 use crate::platform::startup_registration::{set_starts_with_windows, starts_with_windows};
 use crate::platform::system_theme::{
@@ -56,6 +50,7 @@ use crate::platform::system_theme::{
 use crate::platform::user_locale::resolve_ui_text;
 use crate::rendering::direct2d_canvas::{Direct2dCanvas, TextAlignment};
 use crate::rendering::graphics_device::DrawingFactories;
+use crate::rendering::window_painter::WindowPainter;
 use crate::settings::settings_layout::{
     ElementVisual, SettingsCommand, SettingsElement, SettingsLayout, WINDOW_WIDTH_DIP,
 };
@@ -104,7 +99,7 @@ struct PressedAction {
 pub struct SettingsWindow {
     window: HWND,
     factories: DrawingFactories,
-    render_target: Option<ID2D1HwndRenderTarget>,
+    painter: WindowPainter,
     store: Rc<SettingsStore>,
     action_registry: Rc<ActionRegistry>,
     /// Told when the interface language changes.
@@ -138,10 +133,10 @@ impl SettingsWindow {
 
             let window = Self::create_native_window()?;
             let layout = build_layout(&store, &action_registry);
-            let mut settings_window = Self {
+            let settings_window = Self {
                 window,
                 factories,
-                render_target: None,
+                painter: WindowPainter::new(window),
                 store,
                 action_registry,
                 notified_window,
@@ -151,7 +146,7 @@ impl SettingsWindow {
                 focused_index: None,
                 pressed_action: None,
             };
-            settings_window.center_on_monitor(position_hint);
+            center_on_monitor(window, position_hint, || settings_window.desired_window_size());
             settings_window.apply_title_bar_theme();
             settings_window.apply_window_title();
 
@@ -196,87 +191,35 @@ impl SettingsWindow {
     }
 
     fn dpi_scale(&self) -> DpiScale {
-        DpiScale::from_dpi(unsafe { GetDpiForWindow(self.window) })
-    }
-
-    fn center_on_monitor(&mut self, point: PhysicalPoint) {
-        let work_area = query_monitor_at_point(point).work_area;
-        unsafe {
-            // Moving first makes Windows report the DPI of the right monitor.
-            let _ = SetWindowPos(
-                self.window,
-                None,
-                work_area.left,
-                work_area.top,
-                0,
-                0,
-                SWP_NOZORDER | SWP_NOACTIVATE,
-            );
-            let (width, height) = self.desired_window_size();
-            let _ = SetWindowPos(
-                self.window,
-                None,
-                work_area.left + (work_area.width() - width) / 2,
-                work_area.top + (work_area.height() - height) / 2,
-                width,
-                height,
-                SWP_NOZORDER | SWP_NOACTIVATE,
-            );
-        }
+        window_dpi_scale(self.window)
     }
 
     /// Tall enough for all content, or for the screen when that is smaller.
     fn desired_window_size(&self) -> (i32, i32) {
-        let scale = self.dpi_scale();
-        let mut frame = RECT {
-            left: 0,
-            top: 0,
-            right: scale.logical_to_physical_length(WINDOW_WIDTH_DIP),
-            bottom: scale.logical_to_physical_length(self.layout.content_height_dip),
-        };
-        let dpi = (scale.factor() * STANDARD_WINDOWS_DPI).round() as u32;
+        let (width, height) = outer_size_px(
+            self.window,
+            SETTINGS_WINDOW_STYLE,
+            WINDOW_WIDTH_DIP,
+            self.layout.content_height_dip,
+        );
         let mut origin = POINT::default();
         unsafe {
-            let _ = AdjustWindowRectExForDpi(
-                &mut frame,
-                SETTINGS_WINDOW_STYLE,
-                false,
-                WINDOW_EX_STYLE::default(),
-                dpi,
-            );
             let _ = ClientToScreen(self.window, &mut origin);
         }
         let work_area = query_monitor_at_point(PhysicalPoint::new(origin.x, origin.y)).work_area;
-        (
-            frame.right - frame.left,
-            (frame.bottom - frame.top).min(work_area.height() - SCREEN_MARGIN_PX),
-        )
+        (width, height.min(work_area.height() - SCREEN_MARGIN_PX))
     }
 
     fn client_size_px(&self) -> (i32, i32) {
-        let mut client = RECT::default();
-        unsafe {
-            let _ = GetClientRect(self.window, &mut client);
-        }
-        (client.right, client.bottom)
+        client_size_px(self.window)
     }
 
     fn redraw(&self) {
-        unsafe {
-            let _ = InvalidateRect(Some(self.window), None, false);
-        }
+        request_redraw(self.window);
     }
 
     fn apply_title_bar_theme(&self) {
-        let is_dark = BOOL::from(is_dark_theme_active(self.store.current().theme));
-        unsafe {
-            let _ = DwmSetWindowAttribute(
-                self.window,
-                DWMWA_USE_IMMERSIVE_DARK_MODE,
-                (&raw const is_dark).cast(),
-                size_of::<BOOL>() as u32,
-            );
-        }
+        apply_title_bar_theme(self.window, is_dark_theme_active(self.store.current().theme));
     }
 
     fn theme_colors(&self) -> ThemeColors {
@@ -665,18 +608,7 @@ impl SettingsWindow {
                 }
             }
             WM_DPICHANGED if lparam.0 != 0 => {
-                let suggested = unsafe { &*(lparam.0 as *const RECT) };
-                unsafe {
-                    let _ = SetWindowPos(
-                        self.window,
-                        None,
-                        suggested.left,
-                        suggested.top,
-                        suggested.right - suggested.left,
-                        suggested.bottom - suggested.top,
-                        SWP_NOZORDER | SWP_NOACTIVATE,
-                    );
-                }
+                apply_suggested_bounds(self.window, unsafe { &*(lparam.0 as *const RECT) });
                 self.scroll_to(self.scroll_offset_dip);
             }
             WM_SETTINGCHANGE => {
@@ -690,42 +622,14 @@ impl SettingsWindow {
     }
 
     fn paint(&mut self) {
-        if self.draw().is_err() {
-            // The graphics device was lost; the next paint starts fresh.
-            self.render_target = None;
-            self.redraw();
-        } else {
-            unsafe {
-                let _ = ValidateRect(Some(self.window), None);
-            }
-        }
-    }
-
-    fn draw(&mut self) -> Result<()> {
-        let (width, height) = self.client_size_px();
-        let size = D2D_SIZE_U {
-            width: width.max(1) as u32,
-            height: height.max(1) as u32,
-        };
-        let render_target = match &self.render_target {
-            Some(render_target) => render_target.clone(),
-            None => {
-                let render_target = self.create_render_target(size)?;
-                self.render_target.insert(render_target).clone()
-            }
-        };
-        unsafe { render_target.Resize(&size)? };
-
         let colors = self.theme_colors();
         let dragged_action = self
             .pressed_action
             .as_ref()
             .filter(|pressed| pressed.is_dragged)
             .map(|pressed| SettingsCommand::ToggleAction(pressed.identifier));
-        Direct2dCanvas::draw_onto_window(
-            &render_target,
+        self.painter.paint(
             &self.factories,
-            self.dpi_scale(),
             -self.scroll_offset_dip,
             colors.window_background,
             |canvas| {
@@ -745,41 +649,8 @@ impl SettingsWindow {
                     );
                 }
             },
-        )
+        );
     }
-
-    fn create_render_target(&self, size: D2D_SIZE_U) -> Result<ID2D1HwndRenderTarget> {
-        let target_properties = D2D1_RENDER_TARGET_PROPERTIES {
-            pixelFormat: D2D1_PIXEL_FORMAT {
-                format: DXGI_FORMAT_B8G8R8A8_UNORM,
-                alphaMode: D2D1_ALPHA_MODE_IGNORE,
-            },
-            // Scaling is applied by the canvas, so one unit is one pixel here.
-            dpiX: STANDARD_WINDOWS_DPI,
-            dpiY: STANDARD_WINDOWS_DPI,
-            ..Default::default()
-        };
-        let window_properties = D2D1_HWND_RENDER_TARGET_PROPERTIES {
-            hwnd: self.window,
-            pixelSize: size,
-            ..Default::default()
-        };
-        unsafe {
-            self.factories
-                .direct2d
-                .CreateHwndRenderTarget(&target_properties, &window_properties)
-        }
-    }
-}
-
-/// `COLORREF` stores the channels as `0x00BBGGRR`.
-fn to_color_reference(color: RgbaColor) -> COLORREF {
-    COLORREF(u32::from_le_bytes([color.red, color.green, color.blue, 0]))
-}
-
-fn from_color_reference(reference: COLORREF) -> RgbaColor {
-    let [red, green, blue, _] = reference.0.to_le_bytes();
-    RgbaColor::new(red, green, blue, 0xFF)
 }
 
 fn build_layout(store: &SettingsStore, action_registry: &ActionRegistry) -> SettingsLayout {
@@ -1088,13 +959,6 @@ mod tests {
     use super::*;
     use crate::rendering::direct2d_canvas::measure_single_line_text_width_dip;
     use crate::settings::user_settings::UserSettings;
-
-    #[test]
-    fn color_references_survive_a_round_trip() {
-        let color = RgbaColor::new(0x12, 0x34, 0x56, 0xFF);
-        assert_eq!(to_color_reference(color), COLORREF(0x0056_3412));
-        assert_eq!(from_color_reference(to_color_reference(color)), color);
-    }
 
     fn right_limit(layout: &SettingsLayout, index: usize) -> f32 {
         let element = &layout.elements[index];

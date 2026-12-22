@@ -46,4 +46,10 @@ pub const KOREAN: UiText = UiText {
     settings_add_application: "앱 추가",
     settings_browse_application: "다른 앱 선택",
     settings_application_file_filter: "앱 (*.exe)\0*.exe\0\0",
+    welcome_title: "Wisp를 사용할 준비가 되었습니다",
+    welcome_subtitle: "텍스트를 선택하면 옆에 막대가 열립니다.",
+    welcome_practice_hint: "이 계산식을 마우스로 선택해 보세요.",
+    welcome_practice_done: "이게 전부입니다. 다른 앱에서도 똑같이 작동합니다.",
+    welcome_location: "Wisp는 시계 옆에서 실행됩니다. 아이콘을 클릭하면 설정이 열립니다. 보이지 않으면 먼저 ^ 화살표를 클릭하세요.",
+    welcome_close: "확인",
 };

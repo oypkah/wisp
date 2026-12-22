@@ -46,4 +46,10 @@ pub const RUSSIAN: UiText = UiText {
     settings_add_application: "Добавить приложение",
     settings_browse_application: "Выбрать другое приложение",
     settings_application_file_filter: "Приложения (*.exe)\0*.exe\0\0",
+    welcome_title: "Wisp готов к работе",
+    welcome_subtitle: "Выделите текст, и рядом откроется панель.",
+    welcome_practice_hint: "Выделите этот пример мышью.",
+    welcome_practice_done: "Вот и всё. В других приложениях всё работает так же.",
+    welcome_location: "Wisp работает рядом с часами. Щёлкните его значок, чтобы открыть настройки. Если значка не видно, сначала щёлкните стрелку ^.",
+    welcome_close: "Понятно",
 };

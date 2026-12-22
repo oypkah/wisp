@@ -46,4 +46,10 @@ pub const JAPANESE: UiText = UiText {
     settings_add_application: "アプリを追加",
     settings_browse_application: "別のアプリを選択",
     settings_application_file_filter: "アプリ (*.exe)\0*.exe\0\0",
+    welcome_title: "Wisp の準備ができました",
+    welcome_subtitle: "テキストを選択すると、そばにバーが開きます。",
+    welcome_practice_hint: "この計算式をマウスで選択してください。",
+    welcome_practice_done: "これだけです。ほかのアプリでも同じように使えます。",
+    welcome_location: "Wisp は時計の横で動作します。アイコンをクリックすると設定が開きます。見つからないときは、先に ^ をクリックしてください。",
+    welcome_close: "OK",
 };

@@ -13,6 +13,7 @@ const FOLLOWS_SYSTEM: &str = "system";
 const KEY_THEME: &str = "theme";
 const KEY_ACCENT: &str = "accent";
 const KEY_STARTUP_DEFAULT_APPLIED: &str = "startup_default_applied";
+const KEY_WELCOME_COMPLETED: &str = "welcome_completed";
 const VALUE_TRUE: &str = "true";
 const KEY_ACTION_ORDER: &str = "action_order";
 const ACTION_ORDER_SEPARATOR: &str = ",";
@@ -60,6 +61,8 @@ pub struct UserSettings {
     /// Set once Wisp has turned on "start with Windows" by itself, so that it
     /// never overrides a user who turns it off.
     pub is_startup_default_applied: bool,
+    /// Set once the user has closed the welcome window.
+    pub is_welcome_completed: bool,
     /// Identifiers in the order chosen by the user; empty for the default order.
     pub action_order: Vec<String>,
     disabled_actions: BTreeSet<String>,
@@ -84,6 +87,7 @@ impl UserSettings {
                 KEY_STARTUP_DEFAULT_APPLIED => {
                     settings.is_startup_default_applied = value == VALUE_TRUE;
                 }
+                KEY_WELCOME_COMPLETED => settings.is_welcome_completed = value == VALUE_TRUE,
                 KEY_ACTION_ORDER => {
                     settings.action_order =
                         value.split(ACTION_ORDER_SEPARATOR).map(str::to_string).collect();
@@ -114,6 +118,9 @@ impl UserSettings {
         ];
         if self.is_startup_default_applied {
             lines.push(format!("{KEY_STARTUP_DEFAULT_APPLIED}={VALUE_TRUE}"));
+        }
+        if self.is_welcome_completed {
+            lines.push(format!("{KEY_WELCOME_COMPLETED}={VALUE_TRUE}"));
         }
         if !self.action_order.is_empty() {
             let order = self.action_order.join(ACTION_ORDER_SEPARATOR);
@@ -178,6 +185,7 @@ mod tests {
             theme: ThemePreference::Dark,
             accent: AccentPreference::Fixed(RgbaColor::new(0x0A, 0xB0, 0xFF, 0xFF)),
             is_startup_default_applied: true,
+            is_welcome_completed: true,
             action_order: vec!["copy_text".to_string(), "cut_text".to_string()],
             ..UserSettings::default()
         };

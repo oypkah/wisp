@@ -7,6 +7,9 @@ pub const SINGLE_INSTANCE_MUTEX_NAME: PCWSTR = w!("Local\\WispSingleInstanceMute
 pub const OVERLAY_WINDOW_CLASS_NAME: PCWSTR = w!("WispOverlayWindowClass");
 pub const OVERLAY_WINDOW_TITLE: PCWSTR = w!("Wisp");
 pub const SETTINGS_WINDOW_CLASS_NAME: PCWSTR = w!("WispSettingsWindowClass");
+pub const WELCOME_WINDOW_CLASS_NAME: PCWSTR = w!("WispWelcomeWindowClass");
+/// A calculation, because its result shows best that the bar fits the selection.
+pub const PRACTICE_TEXT: PCWSTR = w!("100 + 25");
 
 /// Posted by the mouse hook when a drag-select or double-click gesture completes.
 pub const WM_APP_SELECTION_GESTURE: u32 = WM_APP + 1;
@@ -18,6 +21,10 @@ pub const WM_APP_SELECTION_READY: u32 = WM_APP + 3;
 pub const WM_APP_TRAY_ICON_EVENT: u32 = WM_APP + 4;
 /// Posted by the settings window after the user picks another interface language.
 pub const WM_APP_LANGUAGE_CHANGED: u32 = WM_APP + 5;
+/// Posted by a second instance, which then exits.
+pub const WM_APP_OPEN_SETTINGS: u32 = WM_APP + 6;
+/// Posted to the welcome window when the bar has opened for its practice text.
+pub const WM_APP_PRACTICE_SUCCEEDED: u32 = WM_APP + 7;
 
 pub const TRAY_ICON_IDENTIFIER: u32 = 1;
 /// Matches the icon number in `assets/wisp.rc`.

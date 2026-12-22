@@ -46,4 +46,10 @@ pub const POLISH: UiText = UiText {
     settings_add_application: "Dodaj aplikację",
     settings_browse_application: "Wybierz inną aplikację",
     settings_application_file_filter: "Aplikacje (*.exe)\0*.exe\0\0",
+    welcome_title: "Wisp jest gotowy",
+    welcome_subtitle: "Zaznacz tekst, a obok otworzy się pasek.",
+    welcome_practice_hint: "Zaznacz to działanie myszą.",
+    welcome_practice_done: "To wszystko. W innych aplikacjach działa tak samo.",
+    welcome_location: "Wisp działa obok zegara. Kliknij jego ikonę, aby otworzyć ustawienia. Jeśli jej nie widzisz, kliknij najpierw strzałkę ^.",
+    welcome_close: "Rozumiem",
 };

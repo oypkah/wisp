@@ -48,4 +48,12 @@ pub struct UiText {
     pub settings_add_application: &'static str,
     pub settings_browse_application: &'static str,
     pub settings_application_file_filter: &'static str,
+    pub welcome_title: &'static str,
+    pub welcome_subtitle: &'static str,
+    pub welcome_practice_hint: &'static str,
+    /// Replaces the hint once the bar has opened.
+    pub welcome_practice_done: &'static str,
+    /// Tells where to find Wisp. The `^` is the arrow that shows hidden icons.
+    pub welcome_location: &'static str,
+    pub welcome_close: &'static str,
 }

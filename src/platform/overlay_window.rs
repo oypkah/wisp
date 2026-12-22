@@ -10,7 +10,8 @@ use windows::Win32::Graphics::Gdi::{
 };
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::UI::WindowsAndMessaging::{
-    CS_HREDRAW, CS_VREDRAW, CreateWindowExW, DefWindowProcW, GWL_EXSTYLE, GWLP_USERDATA,
+    AllowSetForegroundWindow, CS_HREDRAW, CS_VREDRAW, CreateWindowExW, DefWindowProcW,
+    FindWindowW, GWL_EXSTYLE, GWLP_USERDATA, GetWindowThreadProcessId,
     GetWindowLongPtrW, HWND_TOPMOST, IDC_ARROW, LWA_ALPHA, LoadCursorW,
     MA_NOACTIVATE, PostMessageW, PostQuitMessage, RegisterClassExW, SW_HIDE, SW_SHOWNOACTIVATE,
     SWP_NOACTIVATE, SetLayeredWindowAttributes, SetWindowLongPtrW, SetWindowPos, ShowWindow, WM_CLOSE, WM_DESTROY,
@@ -20,7 +21,9 @@ use windows::Win32::UI::WindowsAndMessaging::{
 use windows::core::{BOOL, Result};
 
 use crate::constants::layout_metrics::{PILL_ARROW_HALF_WIDTH_DIP, PILL_ARROW_HEIGHT_DIP};
-use crate::constants::window_identifiers::{OVERLAY_WINDOW_CLASS_NAME, OVERLAY_WINDOW_TITLE};
+use crate::constants::window_identifiers::{
+    OVERLAY_WINDOW_CLASS_NAME, OVERLAY_WINDOW_TITLE, WM_APP_OPEN_SETTINGS,
+};
 use crate::domain::bubble_shape::{ArrowEdge, BubbleShape};
 use crate::domain::geometry::{DpiScale, PhysicalRect};
 
@@ -166,6 +169,19 @@ impl OverlayWindow {
             }
             Self::set_click_through(window_handle, is_click_through);
             let _ = ShowWindow(window_handle, SW_SHOWNOACTIVATE);
+        }
+    }
+
+    /// Lets the instance that is already running show its settings in front.
+    pub fn open_settings_of_running_instance() {
+        unsafe {
+            let Ok(window) = FindWindowW(OVERLAY_WINDOW_CLASS_NAME, None) else {
+                return;
+            };
+            let mut process_id = 0;
+            GetWindowThreadProcessId(window, Some(&mut process_id));
+            let _ = AllowSetForegroundWindow(process_id);
+            let _ = PostMessageW(Some(window), WM_APP_OPEN_SETTINGS, WPARAM(0), LPARAM(0));
         }
     }
 

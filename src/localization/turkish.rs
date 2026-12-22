@@ -46,4 +46,10 @@ pub const TURKISH: UiText = UiText {
     settings_add_application: "Uygulama ekle",
     settings_browse_application: "Başka bir uygulama seç",
     settings_application_file_filter: "Uygulamalar (*.exe)\0*.exe\0\0",
+    welcome_title: "Wisp hazır",
+    welcome_subtitle: "Bir metin seç, çubuk yanında açılsın.",
+    welcome_practice_hint: "Bu işlemi fareyle seçip dene.",
+    welcome_practice_done: "İşte bu kadar. Diğer uygulamalarda da böyle çalışır.",
+    welcome_location: "Wisp saatin yanında çalışır. Ayarlar için simgesine tıkla. Göremezsen önce ^ okuna bas.",
+    welcome_close: "Anladım",
 };

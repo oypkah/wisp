@@ -46,4 +46,10 @@ pub const DUTCH: UiText = UiText {
     settings_add_application: "App toevoegen",
     settings_browse_application: "Andere app kiezen",
     settings_application_file_filter: "Apps (*.exe)\0*.exe\0\0",
+    welcome_title: "Wisp is klaar",
+    welcome_subtitle: "Selecteer tekst en ernaast opent een balk.",
+    welcome_practice_hint: "Selecteer deze som met de muis.",
+    welcome_practice_done: "Dat is alles. In andere apps werkt het net zo.",
+    welcome_location: "Wisp staat naast de klok. Klik op het pictogram voor de instellingen. Zie je het niet, klik dan eerst op het pijltje ^.",
+    welcome_close: "Begrepen",
 };

@@ -46,4 +46,10 @@ pub const CHINESE_SIMPLIFIED: UiText = UiText {
     settings_add_application: "添加应用",
     settings_browse_application: "选择其他应用",
     settings_application_file_filter: "应用 (*.exe)\0*.exe\0\0",
+    welcome_title: "Wisp 已就绪",
+    welcome_subtitle: "选中文字，旁边就会出现工具栏。",
+    welcome_practice_hint: "用鼠标选中这个算式。",
+    welcome_practice_done: "就这么简单。在其他应用中也一样。",
+    welcome_location: "Wisp 在时钟旁边运行。点击图标可打开设置。如果看不到图标，请先点击 ^ 箭头。",
+    welcome_close: "知道了",
 };

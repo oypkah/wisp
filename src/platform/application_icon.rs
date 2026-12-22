@@ -12,16 +12,23 @@ use crate::constants::window_identifiers::APPLICATION_ICON_RESOURCE_ID;
 /// The caller keeps the icon for the lifetime of the process.
 pub fn load_application_icon(is_large: bool) -> Result<HICON> {
     unsafe {
-        let size = GetSystemMetrics(if is_large { SM_CXICON } else { SM_CXSMICON });
+        let size_px = GetSystemMetrics(if is_large { SM_CXICON } else { SM_CXSMICON });
+        load_application_icon_at(size_px).map_or_else(|| LoadIconW(None, IDI_APPLICATION), Ok)
+    }
+}
+
+/// The caller destroys the icon.
+pub fn load_application_icon_at(size_px: i32) -> Option<HICON> {
+    unsafe {
         LoadImageW(
-            Some(GetModuleHandleW(None)?.into()),
+            Some(GetModuleHandleW(None).ok()?.into()),
             PCWSTR(usize::from(APPLICATION_ICON_RESOURCE_ID) as *const u16),
             IMAGE_ICON,
-            size,
-            size,
+            size_px,
+            size_px,
             LR_DEFAULTCOLOR,
         )
         .map(|handle| HICON(handle.0))
-        .or_else(|_| LoadIconW(None, IDI_APPLICATION))
+        .ok()
     }
 }
