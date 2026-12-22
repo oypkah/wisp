@@ -15,12 +15,14 @@ use crate::constants::window_identifiers::{
     TASKBAR_CREATED_MESSAGE_NAME, TRAY_ICON_IDENTIFIER, WM_APP_TRAY_ICON_EVENT,
 };
 use crate::domain::geometry::PhysicalPoint;
+use crate::domain::keyboard_shortcut::KeyboardShortcut;
 use crate::localization::ui_text::UiText;
 use crate::platform::application_icon::load_application_icon;
 use crate::platform::popup_menu::{MenuEntry, show_popup_menu};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum TrayMenuCommand {
+    ReadScreenText,
     OpenSettings,
     TogglePause,
     QuitApplication,
@@ -78,13 +80,22 @@ impl SystemTrayIcon {
         }
     }
 
-    pub fn show_context_menu(&self, is_paused: bool, text: &UiText) -> Option<TrayMenuCommand> {
+    pub fn show_context_menu(
+        &self,
+        is_paused: bool,
+        screen_text_shortcut: KeyboardShortcut,
+        text: &UiText,
+    ) -> Option<TrayMenuCommand> {
+        // Menus align what follows a tab to the right.
+        let read_label = format!("{}\t{screen_text_shortcut}", text.label_read_screen_text);
         let toggle_label = if is_paused {
             text.tray_menu_resume
         } else {
             text.tray_menu_pause
         };
         let (entries, commands): (Vec<MenuEntry>, Vec<Option<TrayMenuCommand>>) = [
+            (MenuEntry::Item(&read_label), Some(TrayMenuCommand::ReadScreenText)),
+            (MenuEntry::Separator, None),
             (MenuEntry::Item(text.label_settings), Some(TrayMenuCommand::OpenSettings)),
             (MenuEntry::Item(toggle_label), Some(TrayMenuCommand::TogglePause)),
             (MenuEntry::Separator, None),

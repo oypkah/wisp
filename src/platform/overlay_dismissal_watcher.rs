@@ -78,7 +78,7 @@ fn request_dismissal() {
     }
 }
 
-fn is_modifier_key(virtual_key_code: u32) -> bool {
+pub fn is_modifier_key(virtual_key_code: u32) -> bool {
     MODIFIER_KEYS
         .iter()
         .any(|modifier| u32::from(modifier.0) == virtual_key_code)

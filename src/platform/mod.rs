@@ -3,6 +3,8 @@
 pub mod application_catalog;
 pub mod application_icon;
 pub mod display_environment;
+pub mod global_shortcut;
+pub mod low_level_hook;
 pub mod mouse_cursor;
 pub mod mouse_selection_detector;
 pub mod native_window;

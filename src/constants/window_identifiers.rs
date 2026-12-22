@@ -8,8 +8,12 @@ pub const OVERLAY_WINDOW_CLASS_NAME: PCWSTR = w!("WispOverlayWindowClass");
 pub const OVERLAY_WINDOW_TITLE: PCWSTR = w!("Wisp");
 pub const SETTINGS_WINDOW_CLASS_NAME: PCWSTR = w!("WispSettingsWindowClass");
 pub const WELCOME_WINDOW_CLASS_NAME: PCWSTR = w!("WispWelcomeWindowClass");
+pub const REGION_SELECTOR_WINDOW_CLASS_NAME: PCWSTR = w!("WispRegionSelectorWindowClass");
 /// A calculation, because its result shows best that the bar fits the selection.
 pub const PRACTICE_TEXT: PCWSTR = w!("100 + 25");
+/// Drawn as part of a picture, to be read from the screen. Windows recognizes
+/// these digits reliably; it often misses parts of others, such as `60 + 40`.
+pub const PICTURE_PRACTICE_TEXT: &str = "120 + 80";
 
 /// Posted by the mouse hook when a drag-select or double-click gesture completes.
 pub const WM_APP_SELECTION_GESTURE: u32 = WM_APP + 1;
@@ -25,8 +29,13 @@ pub const WM_APP_LANGUAGE_CHANGED: u32 = WM_APP + 5;
 pub const WM_APP_OPEN_SETTINGS: u32 = WM_APP + 6;
 /// Posted to the welcome window when the bar has opened for its practice text.
 pub const WM_APP_PRACTICE_SUCCEEDED: u32 = WM_APP + 7;
+/// Posted when the text of a framed screen region has been recognized.
+pub const WM_APP_SCREEN_TEXT_READY: u32 = WM_APP + 8;
+/// Posted to the welcome window when text has been read from the screen.
+pub const WM_APP_SCREEN_TEXT_PRACTICE_SUCCEEDED: u32 = WM_APP + 9;
 
 pub const TRAY_ICON_IDENTIFIER: u32 = 1;
+pub const SCREEN_TEXT_SHORTCUT_IDENTIFIER: i32 = 1;
 /// These match the numbers in `assets/wisp.rc`.
 pub const APPLICATION_ICON_RESOURCE_ID: u16 = 1;
 pub const OPEN_HAND_CURSOR_RESOURCE_ID: u16 = 2;

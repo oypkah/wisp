@@ -3,6 +3,7 @@
 use crate::actions::action_registry::ActionSummary;
 use crate::constants::theme_palette::{ACCENT_PRESETS, GLYPH_APPLICATION, RgbaColor};
 use crate::domain::geometry::{LogicalPoint, LogicalRect};
+use crate::domain::keyboard_shortcut::KeyboardShortcut;
 use crate::localization::ui_language::LanguagePreference;
 use crate::localization::ui_text::UiText;
 use crate::settings::user_settings::{AccentPreference, ThemePreference, UserSettings};
@@ -21,6 +22,7 @@ const SWATCH_WIDTH_DIP: f32 = 22.0;
 const SWATCH_GROUP_GAP_DIP: f32 = 6.0;
 const DROPDOWN_WIDTH_DIP: f32 = 232.0;
 const DROPDOWN_HEIGHT_DIP: f32 = 28.0;
+const SHORTCUT_FIELD_WIDTH_DIP: f32 = 190.0;
 const REMOVE_BUTTON_SIZE_DIP: f32 = 26.0;
 const ADD_BUTTON_WIDTH_DIP: f32 = 190.0;
 const ADD_BUTTON_HEIGHT_DIP: f32 = 30.0;
@@ -28,6 +30,7 @@ const ADD_BUTTON_HEIGHT_DIP: f32 = 30.0;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum SettingsCommand {
     ToggleStartup,
+    RecordShortcut,
     ChooseLanguage,
     SelectTheme(ThemePreference),
     SelectAccent(AccentPreference),
@@ -35,6 +38,21 @@ pub enum SettingsCommand {
     ToggleAction(&'static str),
     RemoveApplication(usize),
     AddApplication,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ShortcutFieldState {
+    Idle,
+    /// Waits for the keys of a new shortcut.
+    Waiting,
+    /// Still waits, after keys that would get in the way of typing.
+    Rejected,
+}
+
+impl ShortcutFieldState {
+    pub const fn is_recording(self) -> bool {
+        matches!(self, Self::Waiting | Self::Rejected)
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -48,6 +66,7 @@ pub enum ElementVisual {
     /// Shows that the row can be dragged to another place.
     DragGrip,
     Dropdown(String),
+    ShortcutField { text: String, is_recording: bool },
     Segment { text: &'static str, is_selected: bool },
     /// Without a color, it offers to pick one.
     Swatch { color: Option<RgbaColor>, is_selected: bool },
@@ -73,16 +92,18 @@ impl SettingsLayout {
         settings: &UserSettings,
         actions: &[ActionSummary],
         starts_with_windows: bool,
+        shortcut_field_state: ShortcutFieldState,
         text: &'static UiText,
     ) -> Self {
         let mut builder = LayoutBuilder::new(text);
 
-        builder.begin_section(text.settings_section_general, 4);
+        builder.begin_section(text.settings_section_general, 5);
         builder.add_toggle_row(
             text.settings_start_with_windows,
             starts_with_windows,
             SettingsCommand::ToggleStartup,
         );
+        builder.add_shortcut_row(settings.screen_text_shortcut, shortcut_field_state);
         builder.add_language_row(settings.language);
         builder.add_theme_row(settings.theme);
         builder.add_accent_row(settings.accent);
@@ -241,6 +262,26 @@ impl LayoutBuilder {
             row.height,
         );
         self.add_label(label_row, Some(action.glyph), action.label);
+    }
+
+    fn add_shortcut_row(&mut self, shortcut: KeyboardShortcut, state: ShortcutFieldState) {
+        let row = self.next_row();
+        self.add_label(row, None, self.text.label_read_screen_text);
+        let bounds = LogicalRect::new(
+            row.right() - ROW_PADDING_DIP - SHORTCUT_FIELD_WIDTH_DIP,
+            row.y + (row.height - DROPDOWN_HEIGHT_DIP) * 0.5,
+            SHORTCUT_FIELD_WIDTH_DIP,
+            DROPDOWN_HEIGHT_DIP,
+        );
+        let visual = ElementVisual::ShortcutField {
+            text: match state {
+                ShortcutFieldState::Idle => shortcut.to_string(),
+                ShortcutFieldState::Waiting => self.text.settings_shortcut_prompt.to_string(),
+                ShortcutFieldState::Rejected => self.text.settings_shortcut_rejected.to_string(),
+            },
+            is_recording: state.is_recording(),
+        };
+        self.add(bounds, visual, Some(SettingsCommand::RecordShortcut));
     }
 
     fn add_language_row(&mut self, preference: LanguagePreference) {
@@ -405,9 +446,10 @@ mod tests {
         let mut settings = UserSettings::default();
         settings.exclude_application("KeePass.exe");
         settings.exclude_application("Photoshop.exe");
-        let layout = SettingsLayout::build(&settings, &ACTIONS, false, &ENGLISH);
+        let layout = SettingsLayout::build(&settings, &ACTIONS, false, ShortcutFieldState::Idle, &ENGLISH);
         for command in [
             SettingsCommand::ToggleStartup,
+            SettingsCommand::RecordShortcut,
             SettingsCommand::ChooseLanguage,
             SettingsCommand::SelectTheme(ThemePreference::Dark),
             SettingsCommand::SelectAccent(AccentPreference::System),
@@ -427,7 +469,13 @@ mod tests {
             identifier,
             ..ACTIONS[0]
         });
-        let layout = SettingsLayout::build(&UserSettings::default(), &actions, false, &ENGLISH);
+        let layout = SettingsLayout::build(
+            &UserSettings::default(),
+            &actions,
+            false,
+            ShortcutFieldState::Idle,
+            &ENGLISH,
+        );
         assert_eq!(layout.listed_actions(), ["first", "second", "third"]);
         for (position, (_, bounds)) in layout.action_rows().enumerate() {
             let center_y = bounds.y + bounds.height * 0.5;
@@ -451,7 +499,7 @@ mod tests {
         ] {
             let mut settings = UserSettings::default();
             settings.accent = accent;
-            let layout = SettingsLayout::build(&settings, &ACTIONS, false, &ENGLISH);
+            let layout = SettingsLayout::build(&settings, &ACTIONS, false, ShortcutFieldState::Idle, &ENGLISH);
             let selected: Vec<Option<SettingsCommand>> = layout
                 .elements
                 .iter()
@@ -476,7 +524,13 @@ mod tests {
 
     #[test]
     fn tab_visits_every_control_and_wraps_around() {
-        let layout = SettingsLayout::build(&UserSettings::default(), &ACTIONS, false, &ENGLISH);
+        let layout = SettingsLayout::build(
+            &UserSettings::default(),
+            &ACTIONS,
+            false,
+            ShortcutFieldState::Idle,
+            &ENGLISH,
+        );
         let command = |index: Option<usize>| index.and_then(|index| layout.elements[index].command);
 
         let first = layout.next_focus(None, false);

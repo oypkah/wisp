@@ -12,6 +12,7 @@ pub const ACTION_ID_CHANGE_CASE: &str = "change_case";
 pub const ACTION_ID_CLEAN_WHITESPACE: &str = "clean_whitespace";
 pub const ACTION_ID_WEB_SEARCH: &str = "web_search";
 pub const ACTION_ID_OPEN_SETTINGS: &str = "open_settings";
+pub const ACTION_ID_MESSAGE: &str = "message";
 
 pub const SHELL_VERB_OPEN: PCWSTR = w!("open");
 

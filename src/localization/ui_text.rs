@@ -3,6 +3,9 @@
 
 use windows::core::PCWSTR;
 
+/// Stands for the current shortcut in a translation.
+pub const SHORTCUT_PLACEHOLDER: &str = "{shortcut}";
+
 pub struct UiText {
     /// Lets DirectWrite pick the right font for scripts Segoe UI does not cover.
     pub locale_name: PCWSTR,
@@ -12,6 +15,8 @@ pub struct UiText {
     pub tray_tooltip_paused: &'static str,
     /// Used by the tray menu and by the last button on the bar.
     pub label_settings: &'static str,
+    /// Used by the tray menu and the settings.
+    pub label_read_screen_text: &'static str,
     pub tray_menu_pause: &'static str,
     pub tray_menu_resume: &'static str,
     pub tray_menu_quit: &'static str,
@@ -37,6 +42,10 @@ pub struct UiText {
     pub settings_section_buttons: &'static str,
     pub settings_section_excluded: &'static str,
     pub settings_start_with_windows: &'static str,
+    /// Shown while the settings wait for the keys of a new shortcut.
+    pub settings_shortcut_prompt: &'static str,
+    /// The keys would get in the way of typing.
+    pub settings_shortcut_rejected: &'static str,
     pub settings_theme: &'static str,
     pub settings_theme_system: &'static str,
     pub settings_theme_light: &'static str,
@@ -48,11 +57,17 @@ pub struct UiText {
     pub settings_add_application: &'static str,
     pub settings_browse_application: &'static str,
     pub settings_application_file_filter: &'static str,
+    pub message_no_screen_text: &'static str,
+    pub message_no_recognition_language: &'static str,
     pub welcome_title: &'static str,
     pub welcome_subtitle: &'static str,
     pub welcome_practice_hint: &'static str,
     /// Replaces the hint once the bar has opened.
     pub welcome_practice_done: &'static str,
+    /// Belongs to a picture. Contains `SHORTCUT_PLACEHOLDER`.
+    pub welcome_screen_text_hint: &'static str,
+    /// Replaces the hint once the text of the picture has been read.
+    pub welcome_screen_text_done: &'static str,
     /// Tells where to find Wisp. The `^` is the arrow that shows hidden icons.
     pub welcome_location: &'static str,
     pub welcome_close: &'static str,

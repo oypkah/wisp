@@ -34,6 +34,14 @@ cargo test -- --ignored                          # overwrites, then restores, th
 
 To add a button, implement `SelectionAction` in `src/actions/` and register it in `ActionRegistry::with_default_actions`. The settings window lists it automatically.
 
+### Reading text from the screen
+
+- `src/screen_text/` handles text that cannot be selected. A global shortcut or the tray menu starts it, even while Wisp is paused.
+- `frame_screen_region` freezes the screen in a `ScreenImage` and blocks in its own message loop until the user has framed a region or cancelled.
+- `ScreenTextReader` recognizes the text on a short-lived background thread with `Windows.Media.Ocr`, which works offline and only knows the languages installed in Windows. It also passes the surroundings of the region, because a few tightly cut words are often not recognized.
+- The result opens the same pill as a read-only selection, so actions copy instead of replacing.
+- `GlobalShortcut` registers the shortcut with Windows. If another application already holds the keys, a keyboard hook takes them first; that hook exists only then and while the settings window records a new shortcut.
+
 ### Drawing
 
 - `BubbleShape` is the single source for the outline, clickable region, and entrance animation of the pill and its tooltip.
@@ -51,7 +59,7 @@ To add a button, implement `SelectionAction` in `src/actions/` and register it i
 
 ### Constraints that span modules
 
-- Wisp ignores selections in its own windows. The practice text of `WelcomeWindow` is the only exception.
+- Wisp ignores selections in its own windows. The practice text field of `WelcomeWindow` is the only exception. Its second practice text is part of a picture and needs the shortcut.
 - The user's clipboard must survive every operation. If it cannot be backed up, the copy shortcut is not sent.
 - Editing shortcuts are never sent to terminals or File Explorer (`CLIPBOARD_FALLBACK_BLOCKED_WINDOW_CLASSES`). Chromium windows get `Ctrl+Insert` instead of `Ctrl+C`, which could interrupt an embedded terminal.
 - Replacing goes through the clipboard and `Ctrl+V`, because `ValuePattern.SetValue` in UI Automation replaces the whole field instead of the selection.

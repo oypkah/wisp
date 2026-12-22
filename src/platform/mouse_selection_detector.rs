@@ -4,30 +4,25 @@
 //! atomic integer reads/writes and posts asynchronous `WM_APP_*` messages to
 //! the overlay window without blocking Windows' input pipeline.
 //!
-//! The hook lives on its own thread because Windows delivers every mouse event
-//! through it: slow work on the UI thread (launching a browser, drawing) would
-//! otherwise make the cursor stutter system-wide.
+//! `LowLevelHook` runs it on its own thread.
 
 use std::sync::atomic::{AtomicBool, AtomicI32, AtomicIsize, AtomicU64, Ordering};
-use std::sync::mpsc;
-use std::thread::{self, JoinHandle};
 
 use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, WPARAM};
 use windows::Win32::System::SystemInformation::GetTickCount64;
-use windows::Win32::System::Threading::GetCurrentThreadId;
 use windows::Win32::UI::Input::KeyboardAndMouse::GetDoubleClickTime;
 use windows::Win32::UI::WindowsAndMessaging::{
-    CallNextHookEx, GetMessageW, MSG, MSLLHOOKSTRUCT, PM_NOREMOVE, PeekMessageW, PostMessageW,
-    PostThreadMessageW, SetWindowsHookExW, UnhookWindowsHookEx, WH_MOUSE_LL, WM_LBUTTONDOWN,
-    WM_LBUTTONUP, WM_MOUSEHWHEEL, WM_MOUSEWHEEL, WM_QUIT, WM_RBUTTONDOWN, WindowFromPoint,
+    CallNextHookEx, MSLLHOOKSTRUCT, PostMessageW, WH_MOUSE_LL, WM_LBUTTONDOWN, WM_LBUTTONUP,
+    WM_MOUSEHWHEEL, WM_MOUSEWHEEL, WM_RBUTTONDOWN, WindowFromPoint,
 };
-use windows::core::{Error, Result};
+use windows::core::Result;
 
 use crate::constants::layout_metrics::{
     MAXIMUM_CLICK_HOLD_FOR_DOUBLE_CLICK_MS, MINIMUM_DRAG_DISTANCE_PHYSICAL_PX,
 };
 use crate::constants::window_identifiers::{WM_APP_DISMISS_OVERLAY, WM_APP_SELECTION_GESTURE};
 use crate::domain::geometry::{PhysicalPoint, PhysicalRect};
+use crate::platform::low_level_hook::LowLevelHook;
 
 static TARGET_OVERLAY_HWND: AtomicIsize = AtomicIsize::new(0);
 static IS_DETECTION_PAUSED: AtomicBool = AtomicBool::new(false);
@@ -57,21 +52,16 @@ pub struct GestureSnapshot {
 }
 
 pub struct MouseSelectionDetector {
-    hook_thread_id: u32,
-    hook_thread: Option<JoinHandle<()>>,
+    /// Uninstalls the hook when dropped.
+    _mouse_hook: LowLevelHook,
 }
 
 impl MouseSelectionDetector {
     pub fn install(overlay_window_handle: HWND) -> Result<Self> {
         TARGET_OVERLAY_HWND.store(overlay_window_handle.0 as isize, Ordering::Release);
-        let (startup_sender, startup_receiver) = mpsc::channel::<Result<u32>>();
-        let hook_thread = thread::spawn(move || run_mouse_hook_thread(&startup_sender));
-        let hook_thread_id = startup_receiver
-            .recv()
-            .unwrap_or_else(|_| Err(Error::from_thread()))?;
+        let mouse_hook = LowLevelHook::install(WH_MOUSE_LL, Some(low_level_mouse_procedure))?;
         Ok(Self {
-            hook_thread_id,
-            hook_thread: Some(hook_thread),
+            _mouse_hook: mouse_hook,
         })
     }
 
@@ -103,36 +93,6 @@ impl MouseSelectionDetector {
 impl Drop for MouseSelectionDetector {
     fn drop(&mut self) {
         TARGET_OVERLAY_HWND.store(0, Ordering::Release);
-        let quit_request =
-            unsafe { PostThreadMessageW(self.hook_thread_id, WM_QUIT, WPARAM(0), LPARAM(0)) };
-        if quit_request.is_ok()
-            && let Some(hook_thread) = self.hook_thread.take()
-        {
-            let _ = hook_thread.join();
-        }
-    }
-}
-
-/// Installs the hook, reports the outcome once, then pumps messages (which is
-/// how Windows invokes the hook) until `WM_QUIT` arrives.
-fn run_mouse_hook_thread(startup_sender: &mpsc::Sender<Result<u32>>) {
-    unsafe {
-        let mut message = MSG::default();
-        // Creates this thread's message queue, so a quit request cannot be lost.
-        let _ = PeekMessageW(&mut message, None, 0, 0, PM_NOREMOVE);
-
-        let hook_handle =
-            match SetWindowsHookExW(WH_MOUSE_LL, Some(low_level_mouse_procedure), None, 0) {
-                Ok(hook_handle) => hook_handle,
-                Err(error) => {
-                    let _ = startup_sender.send(Err(error));
-                    return;
-                }
-            };
-        let _ = startup_sender.send(Ok(GetCurrentThreadId()));
-
-        while GetMessageW(&mut message, None, 0, 0).0 > 0 {}
-        let _ = UnhookWindowsHookEx(hook_handle);
     }
 }
 

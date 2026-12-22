@@ -9,7 +9,8 @@ use windows::Win32::Storage::FileSystem::GetDriveTypeW;
 use windows::Win32::UI::HiDpi::{GetDpiForMonitor, MDT_EFFECTIVE_DPI};
 use windows::Win32::UI::WindowsAndMessaging::{
     CURSOR_SHOWING, CURSORINFO, GA_ROOT, GWL_STYLE, GetAncestor, GetClassNameW, GetCursorInfo,
-    GetForegroundWindow, GetWindowLongPtrW, GetWindowRect, IDC_IBEAM, IsZoomed, LoadCursorW,
+    GetForegroundWindow, GetSystemMetrics, GetWindowLongPtrW, GetWindowRect, IDC_IBEAM, IsZoomed,
+    LoadCursorW, SM_CXVIRTUALSCREEN, SM_CYVIRTUALSCREEN, SM_XVIRTUALSCREEN, SM_YVIRTUALSCREEN,
     WS_CAPTION, WS_THICKFRAME,
 };
 
@@ -64,6 +65,21 @@ pub fn query_monitor_at_point(screen_point: PhysicalPoint) -> MonitorDescriptor 
             work_area,
             dpi_scale: DpiScale::from_dpi(dpi_x),
         }
+    }
+}
+
+/// The rectangle around all monitors. Its corner is negative when a monitor is
+/// to the left of the main one or above it.
+pub fn query_virtual_screen_bounds() -> PhysicalRect {
+    unsafe {
+        let left = GetSystemMetrics(SM_XVIRTUALSCREEN);
+        let top = GetSystemMetrics(SM_YVIRTUALSCREEN);
+        PhysicalRect::new(
+            left,
+            top,
+            left + GetSystemMetrics(SM_CXVIRTUALSCREEN),
+            top + GetSystemMetrics(SM_CYVIRTUALSCREEN),
+        )
     }
 }
 

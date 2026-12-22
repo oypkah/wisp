@@ -1,5 +1,6 @@
-//! Shown until it is closed once: the user tries a selection in it and learns
-//! where Wisp runs. The practice text is a real text field, so the real bar opens.
+//! Shown until it is closed once: the user tries both ways to open the bar and
+//! learns where Wisp runs. One practice text is a real text field, the other is
+//! part of a picture, so the real bar opens for both.
 
 use std::cell::RefCell;
 use std::rc::Rc;
@@ -27,12 +28,16 @@ use windows::Win32::UI::WindowsAndMessaging::{
 };
 use windows::core::{PCWSTR, Result, w};
 
-use crate::constants::theme_palette::{ThemeColors, UI_TEXT_FONT_FAMILY};
+use crate::constants::theme_palette::{
+    PICTURE_MEADOW, PICTURE_SKY, PICTURE_SUN, PICTURE_TEXT, ThemeColors, UI_TEXT_FONT_FAMILY,
+};
 use crate::constants::window_identifiers::{
-    OVERLAY_WINDOW_TITLE, PRACTICE_TEXT, WELCOME_WINDOW_CLASS_NAME, WM_APP_PRACTICE_SUCCEEDED,
+    OVERLAY_WINDOW_TITLE, PICTURE_PRACTICE_TEXT, PRACTICE_TEXT, WELCOME_WINDOW_CLASS_NAME,
+    WM_APP_PRACTICE_SUCCEEDED, WM_APP_SCREEN_TEXT_PRACTICE_SUCCEEDED,
 };
 use crate::domain::geometry::{LogicalPoint, LogicalRect, PhysicalPoint};
-use crate::localization::ui_text::UiText;
+use crate::domain::keyboard_shortcut::KeyboardShortcut;
+use crate::localization::ui_text::{SHORTCUT_PLACEHOLDER, UiText};
 use crate::platform::application_icon::{load_application_icon, load_application_icon_at};
 use crate::platform::native_window::{
     apply_suggested_bounds, apply_title_bar_theme, center_on_monitor, client_size_px,
@@ -40,13 +45,13 @@ use crate::platform::native_window::{
 };
 use crate::platform::system_theme::{is_dark_theme_active, resolve_theme_colors};
 use crate::platform::user_locale::resolve_ui_text;
-use crate::rendering::direct2d_canvas::TextAlignment;
+use crate::rendering::direct2d_canvas::{Direct2dCanvas, TextAlignment};
 use crate::rendering::graphics_device::DrawingFactories;
 use crate::rendering::window_painter::WindowPainter;
 use crate::settings::settings_store::SettingsStore;
 
 const WINDOW_WIDTH_DIP: f32 = 420.0;
-const WINDOW_HEIGHT_DIP: f32 = 346.0;
+const WINDOW_HEIGHT_DIP: f32 = 470.0;
 const HEADER_ICON_BOUNDS: LogicalRect = LogicalRect::new(24.0, 22.0, 36.0, 36.0);
 const TITLE_BOUNDS: LogicalRect = LogicalRect::new(72.0, 18.0, 324.0, 24.0);
 const SUBTITLE_BOUNDS: LogicalRect = LogicalRect::new(72.0, 41.0, 324.0, 20.0);
@@ -54,9 +59,15 @@ const SUBTITLE_BOUNDS: LogicalRect = LogicalRect::new(72.0, 41.0, 324.0, 20.0);
 const CARD_BOUNDS: LogicalRect = LogicalRect::new(24.0, 76.0, 372.0, 138.0);
 const PRACTICE_BOUNDS: LogicalRect = LogicalRect::new(36.0, 140.0, 348.0, 32.0);
 const HINT_BOUNDS: LogicalRect = LogicalRect::new(32.0, 178.0, 356.0, 22.0);
-const LOCATION_ICON_BOUNDS: LogicalRect = LogicalRect::new(24.0, 243.0, 24.0, 24.0);
-const LOCATION_BOUNDS: LogicalRect = LogicalRect::new(60.0, 226.0, 336.0, 58.0);
-const BUTTON_BOUNDS: LogicalRect = LogicalRect::new(276.0, 294.0, 120.0, 32.0);
+const PICTURE_CARD_BOUNDS: LogicalRect = LogicalRect::new(24.0, 226.0, 372.0, 112.0);
+const PICTURE_BOUNDS: LogicalRect = LogicalRect::new(36.0, 238.0, 140.0, 88.0);
+const PICTURE_SUN_BOUNDS: LogicalRect = LogicalRect::new(148.0, 246.0, 18.0, 18.0);
+const PICTURE_MEADOW_BOUNDS: LogicalRect = LogicalRect::new(36.0, 304.0, 140.0, 22.0);
+const PICTURE_TEXT_BOUNDS: LogicalRect = LogicalRect::new(36.0, 264.0, 140.0, 32.0);
+const PICTURE_HINT_BOUNDS: LogicalRect = LogicalRect::new(190.0, 238.0, 196.0, 88.0);
+const LOCATION_ICON_BOUNDS: LogicalRect = LogicalRect::new(24.0, 367.0, 24.0, 24.0);
+const LOCATION_BOUNDS: LogicalRect = LogicalRect::new(60.0, 350.0, 336.0, 58.0);
+const BUTTON_BOUNDS: LogicalRect = LogicalRect::new(276.0, 418.0, 120.0, 32.0);
 const TITLE_FONT_SIZE_DIP: f32 = 17.0;
 const PRACTICE_FONT_SIZE_DIP: f32 = 22.0;
 const TEXT_FONT_SIZE_DIP: f32 = 13.0;
@@ -89,6 +100,7 @@ pub struct WelcomeWindow {
     store: Rc<SettingsStore>,
     is_button_hovered: bool,
     has_practiced: bool,
+    has_read_screen_text: bool,
 }
 
 impl WelcomeWindow {
@@ -125,6 +137,7 @@ impl WelcomeWindow {
                 store,
                 is_button_hovered: false,
                 has_practiced: false,
+                has_read_screen_text: false,
             };
             center_on_monitor(window, position_hint, || {
                 outer_size_px(window, WELCOME_WINDOW_STYLE, WINDOW_WIDTH_DIP, WINDOW_HEIGHT_DIP)
@@ -141,7 +154,8 @@ impl WelcomeWindow {
     }
 
     /// Whether a gesture that ended at `point` can have selected the practice text.
-    /// Moving the window by its title bar cannot.
+    /// Moving the window by its title bar cannot, and neither can dragging over the
+    /// picture, which needs the shortcut.
     pub fn is_practice_gesture(
         welcome_window: HWND,
         source_window: HWND,
@@ -156,9 +170,11 @@ impl WelcomeWindow {
                 && ScreenToClient(welcome_window, &mut client_point).as_bool()
         };
         let (width, height) = client_size_px(welcome_window);
+        let logical_point = to_logical_point(welcome_window, client_point.x, client_point.y);
         is_inside_window
             && (0..width).contains(&client_point.x)
             && (0..height).contains(&client_point.y)
+            && !PICTURE_CARD_BOUNDS.contains(logical_point)
     }
 
     fn ui_text(&self) -> &'static UiText {
@@ -215,13 +231,9 @@ impl WelcomeWindow {
     }
 
     fn is_button_at(&self, lparam: LPARAM) -> bool {
-        let scale = window_dpi_scale(self.window);
         let x = i32::from(lparam.0 as u16 as i16);
         let y = i32::from((lparam.0 >> 16) as u16 as i16);
-        BUTTON_BOUNDS.contains(LogicalPoint::new(
-            scale.physical_to_logical_length(x),
-            scale.physical_to_logical_length(y),
-        ))
+        BUTTON_BOUNDS.contains(to_logical_point(self.window, x, y))
     }
 
     fn set_button_hovered(&mut self, is_hovered: bool) {
@@ -290,6 +302,10 @@ impl WelcomeWindow {
                 self.has_practiced = true;
                 request_redraw(self.window);
             }
+            WM_APP_SCREEN_TEXT_PRACTICE_SUCCEEDED => {
+                self.has_read_screen_text = true;
+                request_redraw(self.window);
+            }
             WM_DPICHANGED if lparam.0 != 0 => {
                 apply_suggested_bounds(self.window, unsafe { &*(lparam.0 as *const RECT) });
                 self.place_controls();
@@ -317,6 +333,12 @@ impl WelcomeWindow {
             (text.welcome_practice_done, colors.primary_text)
         } else {
             (text.welcome_practice_hint, colors.secondary_text)
+        };
+        let (picture_hint, picture_hint_color) = if self.has_read_screen_text {
+            (text.welcome_screen_text_done.to_string(), colors.primary_text)
+        } else {
+            let shortcut = self.store.current().screen_text_shortcut;
+            (screen_text_hint(text, shortcut), colors.secondary_text)
         };
         let is_button_hovered = self.is_button_hovered;
         self.painter
@@ -349,6 +371,18 @@ impl WelcomeWindow {
                     false,
                     hint_color,
                     TextAlignment::Center,
+                );
+                canvas.fill_rounded_rectangle(
+                    PICTURE_CARD_BOUNDS,
+                    CARD_CORNER_RADIUS_DIP,
+                    colors.card_background,
+                );
+                draw_picture(canvas);
+                canvas.draw_wrapped_text(
+                    &picture_hint,
+                    PICTURE_HINT_BOUNDS,
+                    TEXT_FONT_SIZE_DIP,
+                    picture_hint_color,
                 );
                 canvas.draw_wrapped_text(
                     text.welcome_location,
@@ -388,6 +422,36 @@ impl Drop for WelcomeWindow {
             destroy_icon(slot.icon.take());
         }
     }
+}
+
+/// The client position in the units of the layout.
+fn to_logical_point(window: HWND, x_px: i32, y_px: i32) -> LogicalPoint {
+    let scale = window_dpi_scale(window);
+    LogicalPoint::new(
+        scale.physical_to_logical_length(x_px),
+        scale.physical_to_logical_length(y_px),
+    )
+}
+
+fn screen_text_hint(text: &UiText, shortcut: KeyboardShortcut) -> String {
+    text.welcome_screen_text_hint
+        .replace(SHORTCUT_PLACEHOLDER, &shortcut.to_string())
+}
+
+/// Text that cannot be selected, in front of a small landscape.
+fn draw_picture(canvas: &Direct2dCanvas<'_>) {
+    canvas.fill_rounded_rectangle(PICTURE_BOUNDS, BUTTON_CORNER_RADIUS_DIP, PICTURE_SKY);
+    let sun_radius = PICTURE_SUN_BOUNDS.width * 0.5;
+    canvas.fill_rounded_rectangle(PICTURE_SUN_BOUNDS, sun_radius, PICTURE_SUN);
+    canvas.fill_rounded_rectangle(PICTURE_MEADOW_BOUNDS, BUTTON_CORNER_RADIUS_DIP, PICTURE_MEADOW);
+    canvas.draw_text(
+        PICTURE_PRACTICE_TEXT,
+        PICTURE_TEXT_BOUNDS,
+        PRACTICE_FONT_SIZE_DIP,
+        true,
+        PICTURE_TEXT,
+        TextAlignment::Center,
+    );
 }
 
 fn create_native_window() -> Result<HWND> {
@@ -552,11 +616,22 @@ mod tests {
         measure_single_line_text_width_dip, measure_wrapped_text_height_dip,
     };
 
+    #[test]
+    fn every_hint_names_the_shortcut() {
+        let shortcut = KeyboardShortcut::default();
+        for language in UiLanguage::ALL {
+            let hint = screen_text_hint(language.text(), shortcut);
+            assert!(hint.contains(&shortcut.to_string()), "{language:?}: {hint}");
+        }
+    }
+
     /// Collects every overflow, so one run shows all translations to shorten.
     #[test]
     fn every_translation_fits_its_place() {
         let factories = DrawingFactories::create().expect("drawing factories");
         let mut overflows = Vec::new();
+        let longest_shortcut =
+            KeyboardShortcut::parse("Win + Ctrl + Alt + Shift + F12").expect("a shortcut");
         for language in UiLanguage::ALL {
             let text = language.text();
             factories.set_text_locale(text.locale_name);
@@ -573,18 +648,20 @@ mod tests {
                     overflows.push(format!("{language:?}: {label:?} {width} > {}", bounds.width));
                 }
             }
-            let label = text.welcome_location;
-            let height = measure_wrapped_text_height_dip(
-                &factories,
-                label,
-                TEXT_FONT_SIZE_DIP,
-                LOCATION_BOUNDS.width,
-            );
-            if height > LOCATION_BOUNDS.height {
-                overflows.push(format!(
-                    "{language:?}: {label:?} {height} > {}",
-                    LOCATION_BOUNDS.height
-                ));
+            for (label, bounds) in [
+                (text.welcome_location.to_string(), LOCATION_BOUNDS),
+                (screen_text_hint(text, longest_shortcut), PICTURE_HINT_BOUNDS),
+                (text.welcome_screen_text_done.to_string(), PICTURE_HINT_BOUNDS),
+            ] {
+                let height = measure_wrapped_text_height_dip(
+                    &factories,
+                    &label,
+                    TEXT_FONT_SIZE_DIP,
+                    bounds.width,
+                );
+                if height > bounds.height {
+                    overflows.push(format!("{language:?}: {label:?} {height} > {}", bounds.height));
+                }
             }
         }
         assert!(overflows.is_empty(), "{}", overflows.join("\n"));

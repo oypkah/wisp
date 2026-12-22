@@ -7,7 +7,7 @@ use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, POINT, WPARAM};
 use windows::Win32::UI::Controls::WM_MOUSELEAVE;
 use windows::Win32::UI::Input::KeyboardAndMouse::{TME_LEAVE, TRACKMOUSEEVENT, TrackMouseEvent};
 use windows::Win32::UI::WindowsAndMessaging::{
-    GetCursorPos, PostMessageW, WM_CONTEXTMENU, WM_LBUTTONUP, WM_MOUSEMOVE, WM_RBUTTONUP,
+    GetCursorPos, PostMessageW, WM_CONTEXTMENU, WM_HOTKEY, WM_LBUTTONUP, WM_MOUSEMOVE, WM_RBUTTONUP,
 };
 use windows::core::Result;
 
@@ -20,19 +20,20 @@ use crate::constants::layout_metrics::{
 use crate::constants::theme_palette::ThemeColors;
 use crate::constants::window_identifiers::{
     WM_APP_DISMISS_OVERLAY, WM_APP_LANGUAGE_CHANGED, WM_APP_OPEN_SETTINGS,
-    WM_APP_PRACTICE_SUCCEEDED, WM_APP_SELECTION_GESTURE, WM_APP_SELECTION_READY,
-    WM_APP_TRAY_ICON_EVENT,
+    WM_APP_PRACTICE_SUCCEEDED, WM_APP_SCREEN_TEXT_PRACTICE_SUCCEEDED, WM_APP_SCREEN_TEXT_READY,
+    WM_APP_SELECTION_GESTURE, WM_APP_SELECTION_READY, WM_APP_TRAY_ICON_EVENT,
 };
 use crate::domain::bubble_shape::{ArrowEdge, BubbleShape};
 use crate::domain::geometry::{
     LogicalPoint, PhysicalPoint, PhysicalRect, PopupPlacementRequest, place_popup,
 };
-use crate::domain::selection_context::SelectionEditability;
+use crate::domain::selection_context::{SelectionContext, SelectionEditability};
 use crate::localization::ui_text::UiText;
 use crate::platform::application_catalog::{executable_names_for_window, is_own_window};
 use crate::platform::display_environment::{
     MonitorDescriptor, is_fullscreen_application_active, query_monitor_at_point,
 };
+use crate::platform::global_shortcut::GlobalShortcut;
 use crate::platform::mouse_selection_detector::MouseSelectionDetector;
 use crate::platform::overlay_dismissal_watcher::OverlayDismissalWatcher;
 use crate::platform::overlay_window::{OverlayWindow, WindowMessageHandler};
@@ -46,16 +47,24 @@ use crate::rendering::composition_glass_surface::CompositionGlassSurface;
 use crate::rendering::direct2d_canvas::Direct2dCanvas;
 use crate::rendering::graphics_device::GraphicsDevice;
 use crate::rendering::tooltip_window::{TooltipAnchor, TooltipWindow};
+use crate::screen_text::region_selector::frame_screen_region;
+use crate::screen_text::screen_text_reader::ScreenTextReader;
+use crate::screen_text::text_recognizer::RecognitionFailure;
 use crate::selection::selection_reader::SelectionReader;
 use crate::selection::selection_worker::{
     ExtractedSelection, ExtractionRequest, SelectionEdit, SelectionWorker,
 };
 use crate::settings::settings_store::SettingsStore;
 use crate::settings::settings_window::SettingsWindow;
+use crate::settings::user_settings::ThemePreference;
 use crate::welcome::welcome_window::WelcomeWindow;
 
+/// Text read from the screen cannot be edited where it is.
+const NO_TARGET_WINDOW: isize = 0;
+
 struct ActiveOverlaySession {
-    selection: ExtractedSelection,
+    /// `None` while the bar only shows a message.
+    selection: Option<ExtractedSelection>,
     evaluated_actions: Vec<EvaluatedActionItem>,
     layout: ActionBarLayout,
     shape: BubbleShape,
@@ -87,6 +96,8 @@ pub struct ApplicationController {
     _mouse_detector: MouseSelectionDetector,
     action_registry: Rc<ActionRegistry>,
     selection_worker: SelectionWorker,
+    screen_text_reader: ScreenTextReader,
+    global_shortcut: Rc<GlobalShortcut>,
     settings_store: Rc<SettingsStore>,
     settings_window_handle: Option<HWND>,
     welcome_window_handle: Option<HWND>,
@@ -111,6 +122,8 @@ impl ApplicationController {
         let mouse_detector = MouseSelectionDetector::install(overlay_window_handle)?;
 
         let settings_store = Rc::new(settings_store);
+        let global_shortcut = Rc::new(GlobalShortcut::new(overlay_window_handle));
+        global_shortcut.register(settings_store.current().screen_text_shortcut);
         let welcome_window_handle = if settings_store.current().is_welcome_completed {
             None
         } else {
@@ -127,6 +140,8 @@ impl ApplicationController {
             _mouse_detector: mouse_detector,
             action_registry: Rc::new(action_registry),
             selection_worker: SelectionWorker::start(overlay_window_handle, selection_reader),
+            screen_text_reader: ScreenTextReader::new(overlay_window_handle),
+            global_shortcut,
             settings_store,
             settings_window_handle: None,
             welcome_window_handle,
@@ -137,6 +152,11 @@ impl ApplicationController {
 
     fn ui_text(&self) -> &'static UiText {
         resolve_ui_text(self.settings_store.current().language)
+    }
+
+    fn theme_colors(&self) -> ThemeColors {
+        let settings = self.settings_store.current();
+        resolve_theme_colors(settings.theme, settings.accent)
     }
 
     fn on_selection_gesture_detected(&self) {
@@ -176,24 +196,82 @@ impl ApplicationController {
             return;
         }
 
-        let (evaluated_actions, colors) = {
+        let practised_window = self
+            .welcome_window_handle
+            .filter(|welcome_window| welcome_window.0 as isize == selection.target_window_handle);
+        if self.open_bar_for(selection)
+            && let Some(welcome_window) = practised_window
+        {
+            notify_window(welcome_window, WM_APP_PRACTICE_SUCCEEDED);
+        }
+    }
+
+    /// Works while Wisp is paused and in every application, because the user
+    /// asks for it.
+    fn read_screen_text(&mut self) {
+        self.dismiss_overlay();
+        // The frame is drawn on a darkened screen, whatever the theme is.
+        let accent = self.settings_store.current().accent;
+        let frame_color = resolve_theme_colors(ThemePreference::Dark, accent).accent;
+        if let Some(framed) = frame_screen_region(frame_color) {
+            self.screen_text_reader.request_recognition(&framed);
+        }
+    }
+
+    fn on_screen_text_ready(&mut self) {
+        let Some(recognized) = self.screen_text_reader.take_latest_result() else {
+            return;
+        };
+        let anchor_point = recognized.anchor_point;
+        let context = recognized.text.and_then(|text| {
+            SelectionContext::try_new(text, anchor_point).ok_or(RecognitionFailure::NoText)
+        });
+        match context {
+            Ok(context) => {
+                let is_bar_open = self.open_bar_for(ExtractedSelection {
+                    context: context.with_editability(SelectionEditability::ReadOnly),
+                    target_window_handle: NO_TARGET_WINDOW,
+                });
+                if is_bar_open && let Some(welcome_window) = self.welcome_window_handle {
+                    notify_window(welcome_window, WM_APP_SCREEN_TEXT_PRACTICE_SUCCEEDED);
+                }
+            }
+            Err(failure) => {
+                let text = self.ui_text();
+                let message = EvaluatedActionItem::message(match failure {
+                    RecognitionFailure::NoText => text.message_no_screen_text,
+                    RecognitionFailure::NoLanguage => text.message_no_recognition_language,
+                });
+                self.open_bar(anchor_point, vec![message], None);
+            }
+        }
+    }
+
+    fn open_bar_for(&mut self, selection: ExtractedSelection) -> bool {
+        let evaluated_actions = {
             let settings = self.settings_store.current();
-            let evaluated_actions = self
-                .action_registry
-                .evaluate_for_selection(
-                    &selection.context,
-                    self.ui_text(),
-                    &settings.action_order,
-                    |identifier| settings.is_action_enabled(identifier),
-                );
-            (evaluated_actions, resolve_theme_colors(settings.theme, settings.accent))
+            self.action_registry.evaluate_for_selection(
+                &selection.context,
+                self.ui_text(),
+                &settings.action_order,
+                |identifier| settings.is_action_enabled(identifier),
+            )
         };
         if evaluated_actions.is_empty() {
             self.dismiss_overlay();
-            return;
+            return false;
         }
-
         let anchor_point = selection.context.anchor_screen_point();
+        self.open_bar(anchor_point, evaluated_actions, Some(selection))
+    }
+
+    fn open_bar(
+        &mut self,
+        anchor_point: PhysicalPoint,
+        evaluated_actions: Vec<EvaluatedActionItem>,
+        selection: Option<ExtractedSelection>,
+    ) -> bool {
+        let colors = self.theme_colors();
         let monitor = query_monitor_at_point(anchor_point);
         let layout =
             ActionBarPresenter::compute_layout(&self.graphics_device.factories, &evaluated_actions);
@@ -210,20 +288,7 @@ impl ApplicationController {
         {
             MouseSelectionDetector::update_overlay_visibility(false, None);
             OverlayWindow::hide(self.overlay_window_handle);
-            return;
-        }
-
-        if let Some(welcome_window) = self.welcome_window_handle
-            && welcome_window.0 as isize == selection.target_window_handle
-        {
-            unsafe {
-                let _ = PostMessageW(
-                    Some(welcome_window),
-                    WM_APP_PRACTICE_SUCCEEDED,
-                    WPARAM(0),
-                    LPARAM(0),
-                );
-            }
+            return false;
         }
 
         self.active_session = Some(ActiveOverlaySession {
@@ -249,6 +314,7 @@ impl ApplicationController {
         );
         MouseSelectionDetector::update_overlay_visibility(true, Some(bounds));
         let _ = self.glass_surface.play_entrance_animation();
+        true
     }
 
     fn on_pointer_moved(&mut self, client_x_px: i32, client_y_px: i32) {
@@ -294,6 +360,9 @@ impl ApplicationController {
         let session = self.active_session.as_ref()?;
         let slot = session.layout.slots.get(session.hovered_slot_index?)?;
         let action = session.evaluated_actions.get(slot.slot_index)?;
+        if action.descriptor.tooltip.is_empty() {
+            return None;
+        }
         let slot_center_dip = slot.bounds_dip.x + slot.bounds_dip.width * 0.5;
         let scale = session.monitor.dpi_scale;
         self.tooltip_window
@@ -321,11 +390,11 @@ impl ApplicationController {
         };
 
         // The bar disappears first, so it never covers what the action opens.
-        if let Some(session) = self.dismiss_overlay() {
+        if let Some(selection) = self.dismiss_overlay().and_then(|session| session.selection) {
             let effect = self
                 .action_registry
-                .execute_by_registry_index(registry_index, &session.selection.context);
-            self.apply_effect(effect, &session.selection);
+                .execute_by_registry_index(registry_index, &selection.context);
+            self.apply_effect(effect, &selection);
         }
     }
 
@@ -355,11 +424,13 @@ impl ApplicationController {
         let command = match event_code {
             WM_LBUTTONUP => Some(TrayMenuCommand::OpenSettings),
             WM_RBUTTONUP | WM_CONTEXTMENU => {
-                self.tray_icon.show_context_menu(self.is_paused, self.ui_text())
+                let shortcut = self.settings_store.current().screen_text_shortcut;
+                self.tray_icon.show_context_menu(self.is_paused, shortcut, self.ui_text())
             }
             _ => None,
         };
         match command {
+            Some(TrayMenuCommand::ReadScreenText) => self.read_screen_text(),
             Some(TrayMenuCommand::OpenSettings) => self.open_settings(),
             Some(TrayMenuCommand::TogglePause) => {
                 self.is_paused = !self.is_paused;
@@ -385,6 +456,7 @@ impl ApplicationController {
             Rc::clone(&self.settings_store),
             Rc::clone(&self.action_registry),
             self.overlay_window_handle,
+            Rc::clone(&self.global_shortcut),
         )
         .ok();
     }
@@ -418,6 +490,13 @@ impl ApplicationController {
         self.tooltip_window.hide();
         OverlayWindow::hide(self.overlay_window_handle);
         Some(session)
+    }
+}
+
+fn notify_window(window: HWND, message_id: u32) {
+    unsafe {
+        // Fails harmlessly when the window has been closed.
+        let _ = PostMessageW(Some(window), message_id, WPARAM(0), LPARAM(0));
     }
 }
 
@@ -468,6 +547,8 @@ impl WindowMessageHandler for ApplicationController {
         match message_id {
             WM_APP_SELECTION_GESTURE => self.on_selection_gesture_detected(),
             WM_APP_SELECTION_READY => self.on_selection_extraction_ready(),
+            WM_APP_SCREEN_TEXT_READY => self.on_screen_text_ready(),
+            WM_HOTKEY => self.read_screen_text(),
             WM_APP_DISMISS_OVERLAY => {
                 self.dismiss_overlay();
             }

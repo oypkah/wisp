@@ -112,6 +112,47 @@ impl PhysicalRect {
         Self { left, top, right, bottom }
     }
 
+    /// The corners may be given in any order.
+    pub fn from_corners(first: PhysicalPoint, second: PhysicalPoint) -> Self {
+        Self::new(
+            first.x.min(second.x),
+            first.y.min(second.y),
+            first.x.max(second.x),
+            first.y.max(second.y),
+        )
+    }
+
+    pub const fn expanded(self, distance: i32) -> Self {
+        Self::new(
+            self.left - distance,
+            self.top - distance,
+            self.right + distance,
+            self.bottom + distance,
+        )
+    }
+
+    /// The smallest rectangle around both.
+    pub fn union(self, other: Self) -> Self {
+        Self::new(
+            self.left.min(other.left),
+            self.top.min(other.top),
+            self.right.max(other.right),
+            self.bottom.max(other.bottom),
+        )
+    }
+
+    /// Has no width or height when the rectangles do not overlap.
+    pub fn intersection(self, other: Self) -> Self {
+        let left = self.left.max(other.left);
+        let top = self.top.max(other.top);
+        Self::new(
+            left,
+            top,
+            self.right.min(other.right).max(left),
+            self.bottom.min(other.bottom).max(top),
+        )
+    }
+
     pub const fn width(self) -> i32 {
         self.right - self.left
     }
@@ -207,6 +248,17 @@ mod tests {
         assert_eq!(scale.factor(), 1.5);
         assert_eq!(scale.logical_to_physical_length(100.0), 150);
         assert_eq!(scale.physical_to_logical_length(150), 100.0);
+    }
+
+    #[test]
+    fn regions_combine_in_any_drag_direction() {
+        let region = PhysicalRect::from_corners(PhysicalPoint::new(50, 10), PhysicalPoint::new(20, 40));
+        assert_eq!(region, PhysicalRect::new(20, 10, 50, 40));
+        let screen = PhysicalRect::new(0, 0, 45, 100);
+        assert_eq!(region.expanded(15).intersection(screen), PhysicalRect::new(5, 0, 45, 55));
+        assert_eq!(region.union(screen), PhysicalRect::new(0, 0, 50, 100));
+        let outside = region.intersection(PhysicalRect::new(60, 60, 70, 70));
+        assert_eq!((outside.width(), outside.height()), (0, 0));
     }
 
     const WORK_AREA: PhysicalRect = PhysicalRect::new(0, 0, 1920, 1040);

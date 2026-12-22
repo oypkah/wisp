@@ -11,13 +11,32 @@ use crate::actions::open_target_action::OpenTargetAction;
 use crate::actions::paste_text_action::PasteTextAction;
 use crate::actions::selection_action::{ActionDescriptor, ActionEffect, SelectionAction};
 use crate::actions::web_search_action::WebSearchAction;
+use crate::constants::action_constants::ACTION_ID_MESSAGE;
+use crate::constants::theme_palette::GLYPH_INFORMATION;
 use crate::domain::selection_context::SelectionContext;
 use crate::localization::ui_text::UiText;
+
+/// Matches no action.
+const MESSAGE_REGISTRY_INDEX: usize = usize::MAX;
+const NO_TOOLTIP: &str = "";
 
 #[derive(Clone, Debug)]
 pub struct EvaluatedActionItem {
     pub registry_index: usize,
     pub descriptor: ActionDescriptor,
+}
+
+impl EvaluatedActionItem {
+    /// Tells the user something instead of offering an action.
+    pub fn message(text: &'static str) -> Self {
+        Self {
+            registry_index: MESSAGE_REGISTRY_INDEX,
+            descriptor: ActionDescriptor {
+                display_label: Some(text.to_string()),
+                ..ActionDescriptor::icon_only(ACTION_ID_MESSAGE, NO_TOOLTIP, GLYPH_INFORMATION)
+            },
+        }
+    }
 }
 
 /// What the settings window needs to list an action.

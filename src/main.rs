@@ -9,6 +9,7 @@ mod domain;
 mod localization;
 mod platform;
 mod rendering;
+mod screen_text;
 mod selection;
 mod settings;
 mod welcome;

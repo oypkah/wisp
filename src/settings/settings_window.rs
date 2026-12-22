@@ -21,8 +21,8 @@ use windows::Win32::UI::WindowsAndMessaging::{
     IsWindow, PostMessageW, RegisterClassExW, SW_RESTORE, SWP_NOACTIVATE, SWP_NOMOVE,
     SWP_NOZORDER, SetForegroundWindow, SetWindowLongPtrW, SetWindowPos,
     SetWindowTextW, ShowWindow, TPM_TOPALIGN,
-    WHEEL_DELTA, WINDOW_EX_STYLE, WINDOW_STYLE, WM_CAPTURECHANGED, WM_CLOSE, WM_DESTROY, WM_DPICHANGED, WM_ERASEBKGND, WM_KEYDOWN,
-    WM_LBUTTONDOWN, WM_LBUTTONUP, WM_MOUSEMOVE, WM_MOUSEWHEEL, WM_PAINT, WM_SETTINGCHANGE, WNDCLASSEXW,
+    WHEEL_DELTA, WINDOW_EX_STYLE, WINDOW_STYLE, WM_CAPTURECHANGED, WM_CLOSE, WM_DESTROY, WM_DPICHANGED, WM_ERASEBKGND, WM_HOTKEY, WM_KEYDOWN,
+    WM_KILLFOCUS,    WM_LBUTTONDOWN, WM_LBUTTONUP, WM_MOUSEMOVE, WM_MOUSEWHEEL, WM_PAINT, WM_SETTINGCHANGE, WNDCLASSEXW,
     WS_CAPTION, WS_MINIMIZEBOX, WS_SYSMENU,
 };
 use windows::core::{HSTRING, PCWSTR, PWSTR, Result};
@@ -33,11 +33,13 @@ use crate::constants::theme_palette::{
 };
 use crate::constants::window_identifiers::{SETTINGS_WINDOW_CLASS_NAME, WM_APP_LANGUAGE_CHANGED};
 use crate::domain::geometry::{DpiScale, LogicalPoint, LogicalRect, PhysicalPoint};
+use crate::domain::keyboard_shortcut::{KeyboardShortcut, ShortcutModifiers};
 use crate::localization::ui_language::{LanguagePreference, UiLanguage};
 use crate::localization::ui_text::UiText;
 use crate::platform::application_catalog::list_running_applications;
 use crate::platform::application_icon::load_application_icon;
 use crate::platform::display_environment::query_monitor_at_point;
+use crate::platform::global_shortcut::{GlobalShortcut, pressed_keys};
 use crate::platform::mouse_cursor::{MouseCursor, show_mouse_cursor};
 use crate::platform::native_window::{
     apply_suggested_bounds, apply_title_bar_theme, center_on_monitor, client_size_px,
@@ -53,7 +55,8 @@ use crate::rendering::direct2d_canvas::{Direct2dCanvas, TextAlignment};
 use crate::rendering::graphics_device::DrawingFactories;
 use crate::rendering::window_painter::WindowPainter;
 use crate::settings::settings_layout::{
-    ElementVisual, SettingsCommand, SettingsElement, SettingsLayout, WINDOW_WIDTH_DIP,
+    ElementVisual, SettingsCommand, SettingsElement, SettingsLayout, ShortcutFieldState,
+    WINDOW_WIDTH_DIP,
 };
 use crate::settings::settings_store::SettingsStore;
 use crate::settings::user_settings::AccentPreference;
@@ -105,12 +108,14 @@ pub struct SettingsWindow {
     action_registry: Rc<ActionRegistry>,
     /// Told when the interface language changes.
     notified_window: HWND,
+    global_shortcut: Rc<GlobalShortcut>,
     layout: SettingsLayout,
     scroll_offset_dip: f32,
     hovered_index: Option<usize>,
     /// Set once the keyboard is used, so mouse users never see a focus frame.
     focused_index: Option<usize>,
     pressed_action: Option<PressedAction>,
+    shortcut_field_state: ShortcutFieldState,
 }
 
 impl SettingsWindow {
@@ -122,6 +127,7 @@ impl SettingsWindow {
         store: Rc<SettingsStore>,
         action_registry: Rc<ActionRegistry>,
         notified_window: HWND,
+        global_shortcut: Rc<GlobalShortcut>,
     ) -> Result<HWND> {
         unsafe {
             if let Some(window) = existing
@@ -133,7 +139,7 @@ impl SettingsWindow {
             }
 
             let window = Self::create_native_window()?;
-            let layout = build_layout(&store, &action_registry);
+            let layout = build_layout(&store, &action_registry, ShortcutFieldState::Idle);
             let settings_window = Self {
                 window,
                 factories,
@@ -141,11 +147,13 @@ impl SettingsWindow {
                 store,
                 action_registry,
                 notified_window,
+                global_shortcut,
                 layout,
                 scroll_offset_dip: 0.0,
                 hovered_index: None,
                 focused_index: None,
                 pressed_action: None,
+                shortcut_field_state: ShortcutFieldState::Idle,
             };
             center_on_monitor(window, position_hint, || settings_window.desired_window_size());
             settings_window.apply_title_bar_theme();
@@ -241,7 +249,7 @@ impl SettingsWindow {
     }
 
     fn rebuild_layout(&mut self) {
-        self.layout = build_layout(&self.store, &self.action_registry);
+        self.layout = build_layout(&self.store, &self.action_registry, self.shortcut_field_state);
         self.hovered_index = None;
         self.focused_index = self
             .focused_index
@@ -346,6 +354,9 @@ impl SettingsWindow {
 
     fn on_mouse_pressed(&mut self, lparam: LPARAM) {
         let command = self.command_at(self.element_index_at(lparam));
+        if command != Some(SettingsCommand::RecordShortcut) {
+            self.stop_recording_shortcut();
+        }
         if let Some(SettingsCommand::ToggleAction(identifier)) = command {
             let point = self.content_point(lparam);
             self.pressed_action = Some(PressedAction {
@@ -412,6 +423,14 @@ impl SettingsWindow {
         };
         match command {
             SettingsCommand::ToggleStartup => set_starts_with_windows(!starts_with_windows()),
+            SettingsCommand::RecordShortcut => {
+                if self.shortcut_field_state.is_recording() {
+                    self.stop_recording_shortcut();
+                } else {
+                    self.global_shortcut.record(self.window);
+                    self.shortcut_field_state = ShortcutFieldState::Waiting;
+                }
+            }
             SettingsCommand::ChooseLanguage => {
                 if let Some(language) = self.choose_language(self.layout.elements[index].bounds) {
                     self.store.update(|settings| settings.language = language);
@@ -452,6 +471,32 @@ impl SettingsWindow {
                 }
             }
         }
+        self.rebuild_layout();
+    }
+
+    /// Goes back to the shortcut in the settings.
+    fn stop_recording_shortcut(&mut self) {
+        if self.shortcut_field_state.is_recording() {
+            let shortcut = self.store.current().screen_text_shortcut;
+            self.global_shortcut.register(shortcut);
+            self.shortcut_field_state = ShortcutFieldState::Idle;
+            self.rebuild_layout();
+        }
+    }
+
+    fn on_shortcut_pressed(&mut self, modifiers: ShortcutModifiers, virtual_key: u16) {
+        if VIRTUAL_KEY(virtual_key) == VK_ESCAPE {
+            self.stop_recording_shortcut();
+            return;
+        }
+        self.shortcut_field_state = match KeyboardShortcut::try_new(modifiers, virtual_key) {
+            Some(shortcut) => {
+                self.global_shortcut.register(shortcut);
+                self.store.update(|settings| settings.screen_text_shortcut = shortcut);
+                ShortcutFieldState::Idle
+            }
+            None => ShortcutFieldState::Rejected,
+        };
         self.rebuild_layout();
     }
 
@@ -621,6 +666,11 @@ impl SettingsWindow {
                 let steps = wheel_delta / WHEEL_DELTA as f32;
                 self.scroll_to(self.scroll_offset_dip - steps * WHEEL_STEP_DIP);
             }
+            WM_HOTKEY if self.shortcut_field_state.is_recording() => {
+                let (modifiers, virtual_key) = pressed_keys(lparam);
+                self.on_shortcut_pressed(modifiers, virtual_key);
+            }
+            WM_KILLFOCUS => self.stop_recording_shortcut(),
             WM_KEYDOWN => {
                 if !self.on_key_pressed(VIRTUAL_KEY(wparam.0 as u16)) {
                     return None;
@@ -672,11 +722,15 @@ impl SettingsWindow {
     }
 }
 
-fn build_layout(store: &SettingsStore, action_registry: &ActionRegistry) -> SettingsLayout {
+fn build_layout(
+    store: &SettingsStore,
+    action_registry: &ActionRegistry,
+    shortcut_field_state: ShortcutFieldState,
+) -> SettingsLayout {
     let settings = store.current();
     let text = resolve_ui_text(settings.language);
     let actions = action_registry.action_summaries(text, &settings.action_order);
-    SettingsLayout::build(&settings, &actions, starts_with_windows(), text)
+    SettingsLayout::build(&settings, &actions, starts_with_windows(), shortcut_field_state, text)
 }
 
 fn draw_element(
@@ -783,6 +837,17 @@ fn draw_element(
                 TextAlignment::Leading,
             );
         }
+        ElementVisual::ShortcutField { text, is_recording } => {
+            draw_shortcut_field(canvas, bounds, *is_recording, is_hovered, colors);
+            draw_label(
+                text,
+                text_bounds,
+                LABEL_FONT_SIZE_DIP,
+                false,
+                colors.primary_text,
+                TextAlignment::Center,
+            );
+        }
         ElementVisual::AddButton(text) => {
             draw_add_button(canvas, bounds, is_hovered, colors);
             draw_label(
@@ -856,12 +921,31 @@ fn toggle_track_bounds(row: LogicalRect) -> LogicalRect {
     )
 }
 
+fn draw_shortcut_field(
+    canvas: &Direct2dCanvas<'_>,
+    bounds: LogicalRect,
+    is_recording: bool,
+    is_hovered: bool,
+    colors: &ThemeColors,
+) {
+    draw_button_background(canvas, bounds, is_hovered, colors);
+    if is_recording {
+        canvas.stroke_rounded_rectangle(
+            bounds,
+            CONTROL_CORNER_RADIUS_DIP,
+            FOCUS_STROKE_WIDTH_DIP,
+            colors.accent,
+        );
+    }
+}
+
 /// The part of `bounds` left for the text of an element. Labels may still have
 /// to share it with the control at the end of their row.
 fn text_bounds(visual: &ElementVisual, bounds: LogicalRect) -> LogicalRect {
     let (leading, trailing) = match visual {
         ElementVisual::Label { glyph: Some(_), .. } => (LABEL_GLYPH_WIDTH_DIP, 0.0),
         ElementVisual::Hint(_) => (ROW_PADDING_DIP, ROW_PADDING_DIP),
+        ElementVisual::ShortcutField { .. } => (ROW_PADDING_DIP * 0.5, ROW_PADDING_DIP * 0.5),
         ElementVisual::Dropdown(_) => (ROW_PADDING_DIP * 0.75, LABEL_GLYPH_WIDTH_DIP),
         ElementVisual::AddButton(_) => {
             (ROW_PADDING_DIP * 0.5 + LABEL_GLYPH_WIDTH_DIP, ROW_PADDING_DIP * 0.5)
@@ -1007,26 +1091,34 @@ mod tests {
             let text = language.text();
             factories.set_text_locale(text.locale_name);
             let actions = registry.action_summaries(text, &[]);
-            let layout = SettingsLayout::build(&UserSettings::default(), &actions, false, text);
-            for (index, element) in layout.elements.iter().enumerate() {
-                let (label, font_size, is_bold) = match &element.visual {
-                    ElementVisual::SectionTitle(label) => (*label, TITLE_FONT_SIZE_DIP, true),
-                    ElementVisual::Label { text, .. } | ElementVisual::Dropdown(text) => {
-                        (text.as_str(), LABEL_FONT_SIZE_DIP, false)
+            for state in [
+                ShortcutFieldState::Idle,
+                ShortcutFieldState::Waiting,
+                ShortcutFieldState::Rejected,
+            ] {
+                let layout = SettingsLayout::build(&UserSettings::default(), &actions, false, state, text);
+                for (index, element) in layout.elements.iter().enumerate() {
+                    let (label, font_size, is_bold) = match &element.visual {
+                        ElementVisual::SectionTitle(label) => (*label, TITLE_FONT_SIZE_DIP, true),
+                        ElementVisual::Label { text, .. }
+                        | ElementVisual::Dropdown(text)
+                        | ElementVisual::ShortcutField { text, .. } => {
+                            (text.as_str(), LABEL_FONT_SIZE_DIP, false)
+                        }
+                        ElementVisual::Hint(label)
+                        | ElementVisual::AddButton(label)
+                        | ElementVisual::Segment { text: label, .. } => {
+                            (*label, LABEL_FONT_SIZE_DIP, false)
+                        }
+                        _ => continue,
+                    };
+                    let area = text_bounds(&element.visual, element.bounds);
+                    let available = right_limit(&layout, index) - area.x;
+                    let width =
+                        measure_single_line_text_width_dip(&factories, label, font_size, is_bold);
+                    if width > available {
+                        overflows.push(format!("{language:?}: {label:?} {width} > {available}"));
                     }
-                    ElementVisual::Hint(label)
-                    | ElementVisual::AddButton(label)
-                    | ElementVisual::Segment { text: label, .. } => {
-                        (*label, LABEL_FONT_SIZE_DIP, false)
-                    }
-                    _ => continue,
-                };
-                let area = text_bounds(&element.visual, element.bounds);
-                let available = right_limit(&layout, index) - area.x;
-                let width =
-                    measure_single_line_text_width_dip(&factories, label, font_size, is_bold);
-                if width > available {
-                    overflows.push(format!("{language:?}: {label:?} {width} > {available}"));
                 }
             }
         }

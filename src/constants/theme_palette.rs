@@ -131,3 +131,10 @@ pub const GLYPH_ADD: char = '\u{E710}';
 pub const GLYPH_CHEVRON_DOWN: char = '\u{E70D}';
 pub const GLYPH_APPLICATION: char = '\u{ECAA}';
 pub const GLYPH_SETTINGS: char = '\u{E713}';
+pub const GLYPH_INFORMATION: char = '\u{E946}';
+
+/// The small landscape in the welcome window, which looks the same in every theme.
+pub const PICTURE_SKY: RgbaColor = RgbaColor::new(0xBF, 0xE1, 0xF6, 0xFF);
+pub const PICTURE_SUN: RgbaColor = RgbaColor::new(0xFF, 0xD1, 0x66, 0xFF);
+pub const PICTURE_MEADOW: RgbaColor = RgbaColor::new(0x7C, 0xBF, 0x8E, 0xFF);
+pub const PICTURE_TEXT: RgbaColor = RgbaColor::new(0x1F, 0x2A, 0x37, 0xFF);
