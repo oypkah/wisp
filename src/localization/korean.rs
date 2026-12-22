@@ -6,6 +6,7 @@ use crate::localization::ui_text::UiText;
 
 pub const KOREAN: UiText = UiText {
     locale_name: w!("ko-KR"),
+    translation_language: "ko",
     language_name: "한국어",
     tray_tooltip_active: "Wisp — 켜짐",
     tray_tooltip_paused: "Wisp — 일시 중지됨",
@@ -20,6 +21,7 @@ pub const KOREAN: UiText = UiText {
     tooltip_paste: "붙여넣기",
     tooltip_change_case: "대/소문자 변경",
     tooltip_clean_whitespace: "불필요한 공백 제거",
+    tooltip_translate: "Google로 번역",
     tooltip_web_search: "Google에서 검색",
     tooltip_open_link: "브라우저에서 링크 열기",
     tooltip_reveal_path: "폴더에서 보기",

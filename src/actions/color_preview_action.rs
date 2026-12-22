@@ -107,7 +107,7 @@ impl SelectionAction for ColorPreviewAction {
         ))
     }
 
-    fn execute(&self, context: &SelectionContext) -> ActionEffect {
+    fn execute(&self, context: &SelectionContext, _text: &UiText) -> ActionEffect {
         Self::parse_color_literal(context.trimmed_text())
             .map_or(ActionEffect::None, |parsed| {
                 ActionEffect::CopyText(parsed.complementary_representation)

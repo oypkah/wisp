@@ -393,7 +393,7 @@ impl ApplicationController {
         if let Some(selection) = self.dismiss_overlay().and_then(|session| session.selection) {
             let effect = self
                 .action_registry
-                .execute_by_registry_index(registry_index, &selection.context);
+                .execute_by_registry_index(registry_index, &selection.context, self.ui_text());
             self.apply_effect(effect, &selection);
         }
     }

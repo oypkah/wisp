@@ -5,3 +5,4 @@ pub mod color_contrast;
 pub mod geometry;
 pub mod keyboard_shortcut;
 pub mod selection_context;
+pub mod url_encoding;

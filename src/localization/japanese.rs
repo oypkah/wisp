@@ -6,6 +6,7 @@ use crate::localization::ui_text::UiText;
 
 pub const JAPANESE: UiText = UiText {
     locale_name: w!("ja-JP"),
+    translation_language: "ja",
     language_name: "日本語",
     tray_tooltip_active: "Wisp — オン",
     tray_tooltip_paused: "Wisp — 一時停止中",
@@ -20,6 +21,7 @@ pub const JAPANESE: UiText = UiText {
     tooltip_paste: "貼り付け",
     tooltip_change_case: "大文字/小文字を変更",
     tooltip_clean_whitespace: "余分な空白を削除",
+    tooltip_translate: "Google で翻訳",
     tooltip_web_search: "Google で検索",
     tooltip_open_link: "リンクをブラウザーで開く",
     tooltip_reveal_path: "フォルダーで表示",

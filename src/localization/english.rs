@@ -6,6 +6,7 @@ use crate::localization::ui_text::UiText;
 
 pub const ENGLISH: UiText = UiText {
     locale_name: w!("en-US"),
+    translation_language: "en",
     language_name: "English",
     tray_tooltip_active: "Wisp — On",
     tray_tooltip_paused: "Wisp — Paused",
@@ -20,6 +21,7 @@ pub const ENGLISH: UiText = UiText {
     tooltip_paste: "Paste",
     tooltip_change_case: "Change case",
     tooltip_clean_whitespace: "Remove extra spaces",
+    tooltip_translate: "Translate with Google",
     tooltip_web_search: "Search Google",
     tooltip_open_link: "Open link in browser",
     tooltip_reveal_path: "Show in folder",

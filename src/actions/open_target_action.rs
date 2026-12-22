@@ -137,7 +137,7 @@ impl SelectionAction for OpenTargetAction {
         ))
     }
 
-    fn execute(&self, context: &SelectionContext) -> ActionEffect {
+    fn execute(&self, context: &SelectionContext, _text: &UiText) -> ActionEffect {
         match Self::classify_target(context.trimmed_text()) {
             Some(DetectedTarget::WebUrl(url)) => ActionEffect::OpenUrl(url),
             Some(DetectedTarget::FilesystemPath(path)) => ActionEffect::OpenFileExplorer {

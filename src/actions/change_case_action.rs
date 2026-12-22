@@ -100,7 +100,7 @@ impl SelectionAction for ChangeCaseAction {
         })
     }
 
-    fn execute(&self, context: &SelectionContext) -> ActionEffect {
+    fn execute(&self, context: &SelectionContext, _text: &UiText) -> ActionEffect {
         let changed = Self::change_case(context.trimmed_text(), user_language_has_dotless_i());
         ActionEffect::replace_or_copy(context, &changed)
     }

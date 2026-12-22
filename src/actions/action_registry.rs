@@ -10,6 +10,7 @@ use crate::actions::open_settings_action::OpenSettingsAction;
 use crate::actions::open_target_action::OpenTargetAction;
 use crate::actions::paste_text_action::PasteTextAction;
 use crate::actions::selection_action::{ActionDescriptor, ActionEffect, SelectionAction};
+use crate::actions::translate_action::TranslateAction;
 use crate::actions::web_search_action::WebSearchAction;
 use crate::constants::action_constants::ACTION_ID_MESSAGE;
 use crate::constants::theme_palette::GLYPH_INFORMATION;
@@ -69,6 +70,7 @@ impl ActionRegistry {
         registry.register(Box::new(PasteTextAction));
         registry.register(Box::new(ChangeCaseAction));
         registry.register(Box::new(CleanWhitespaceAction));
+        registry.register(Box::new(TranslateAction));
         registry.register(Box::new(WebSearchAction));
         registry.register(Box::new(OpenSettingsAction));
         registry
@@ -157,10 +159,11 @@ impl ActionRegistry {
         &self,
         registry_index: usize,
         context: &SelectionContext,
+        text: &UiText,
     ) -> ActionEffect {
         self.registered_actions
             .get(registry_index)
-            .map_or(ActionEffect::None, |action| action.execute(context))
+            .map_or(ActionEffect::None, |action| action.execute(context, text))
     }
 }
 
@@ -305,11 +308,11 @@ mod tests {
         };
         let registry = ActionRegistry::with_default_actions();
         assert_eq!(
-            registry.execute_by_registry_index(0, &context(SelectionEditability::Editable)),
+            registry.execute_by_registry_index(0, &context(SelectionEditability::Editable), &ENGLISH),
             ActionEffect::ReplaceSelection(" 125 ".to_string())
         );
         assert_eq!(
-            registry.execute_by_registry_index(0, &context(SelectionEditability::ReadOnly)),
+            registry.execute_by_registry_index(0, &context(SelectionEditability::ReadOnly), &ENGLISH),
             ActionEffect::CopyText("125".to_string())
         );
     }

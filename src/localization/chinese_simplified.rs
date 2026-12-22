@@ -6,6 +6,7 @@ use crate::localization::ui_text::UiText;
 
 pub const CHINESE_SIMPLIFIED: UiText = UiText {
     locale_name: w!("zh-CN"),
+    translation_language: "zh-CN",
     language_name: "简体中文",
     tray_tooltip_active: "Wisp — 已开启",
     tray_tooltip_paused: "Wisp — 已暂停",
@@ -20,6 +21,7 @@ pub const CHINESE_SIMPLIFIED: UiText = UiText {
     tooltip_paste: "粘贴",
     tooltip_change_case: "更改大小写",
     tooltip_clean_whitespace: "删除多余空格",
+    tooltip_translate: "用 Google 翻译",
     tooltip_web_search: "用 Google 搜索",
     tooltip_open_link: "在浏览器中打开链接",
     tooltip_reveal_path: "在文件夹中显示",

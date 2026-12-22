@@ -14,4 +14,5 @@ pub mod open_settings_action;
 pub mod open_target_action;
 pub mod paste_text_action;
 pub mod selection_action;
+pub mod translate_action;
 pub mod web_search_action;

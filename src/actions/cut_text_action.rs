@@ -27,7 +27,7 @@ impl SelectionAction for CutTextAction {
             .then(|| ActionDescriptor::icon_only(ACTION_ID_CUT_TEXT, text.tooltip_cut, GLYPH_CUT))
     }
 
-    fn execute(&self, _context: &SelectionContext) -> ActionEffect {
+    fn execute(&self, _context: &SelectionContext, _text: &UiText) -> ActionEffect {
         ActionEffect::CutSelection
     }
 }

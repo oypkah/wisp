@@ -6,6 +6,7 @@ use crate::localization::ui_text::UiText;
 
 pub const RUSSIAN: UiText = UiText {
     locale_name: w!("ru-RU"),
+    translation_language: "ru",
     language_name: "Русский",
     tray_tooltip_active: "Wisp — Включён",
     tray_tooltip_paused: "Wisp — Приостановлен",
@@ -20,6 +21,7 @@ pub const RUSSIAN: UiText = UiText {
     tooltip_paste: "Вставить",
     tooltip_change_case: "Изменить регистр",
     tooltip_clean_whitespace: "Удалить лишние пробелы",
+    tooltip_translate: "Перевести в Google",
     tooltip_web_search: "Искать в Google",
     tooltip_open_link: "Открыть ссылку в браузере",
     tooltip_reveal_path: "Показать в папке",

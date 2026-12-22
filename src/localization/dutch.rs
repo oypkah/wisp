@@ -6,6 +6,7 @@ use crate::localization::ui_text::UiText;
 
 pub const DUTCH: UiText = UiText {
     locale_name: w!("nl-NL"),
+    translation_language: "nl",
     language_name: "Nederlands",
     tray_tooltip_active: "Wisp — Actief",
     tray_tooltip_paused: "Wisp — Gepauzeerd",
@@ -20,6 +21,7 @@ pub const DUTCH: UiText = UiText {
     tooltip_paste: "Plakken",
     tooltip_change_case: "Hoofdletters wijzigen",
     tooltip_clean_whitespace: "Extra spaties verwijderen",
+    tooltip_translate: "Vertalen met Google",
     tooltip_web_search: "Zoeken met Google",
     tooltip_open_link: "Link openen in browser",
     tooltip_reveal_path: "Weergeven in map",

@@ -27,7 +27,7 @@ impl SelectionAction for PasteTextAction {
         })
     }
 
-    fn execute(&self, _context: &SelectionContext) -> ActionEffect {
+    fn execute(&self, _context: &SelectionContext, _text: &UiText) -> ActionEffect {
         ActionEffect::PasteClipboard
     }
 }

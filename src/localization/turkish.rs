@@ -6,6 +6,7 @@ use crate::localization::ui_text::UiText;
 
 pub const TURKISH: UiText = UiText {
     locale_name: w!("tr-TR"),
+    translation_language: "tr",
     language_name: "Türkçe",
     tray_tooltip_active: "Wisp — Açık",
     tray_tooltip_paused: "Wisp — Duraklatıldı",
@@ -20,6 +21,7 @@ pub const TURKISH: UiText = UiText {
     tooltip_paste: "Yapıştır",
     tooltip_change_case: "Harfleri değiştir",
     tooltip_clean_whitespace: "Fazla boşlukları temizle",
+    tooltip_translate: "Google ile çevir",
     tooltip_web_search: "Google'da ara",
     tooltip_open_link: "Linki tarayıcıda aç",
     tooltip_reveal_path: "Klasöründe göster",

@@ -5,6 +5,7 @@ use crate::constants::action_constants::{ACTION_ID_WEB_SEARCH, DEFAULT_WEB_SEARC
 use crate::constants::layout_metrics::MAXIMUM_WEB_SEARCH_QUERY_CHARACTER_COUNT;
 use crate::constants::theme_palette::GLYPH_WEB_SEARCH;
 use crate::domain::selection_context::SelectionContext;
+use crate::domain::url_encoding::percent_encode_query;
 use crate::localization::ui_text::UiText;
 
 pub struct WebSearchAction;
@@ -16,7 +17,7 @@ impl WebSearchAction {
             .chars()
             .take(MAXIMUM_WEB_SEARCH_QUERY_CHARACTER_COUNT)
             .collect();
-        let encoded_query = percent_encode_query_component(&truncated_query);
+        let encoded_query = percent_encode_query(&truncated_query);
         format!("{DEFAULT_WEB_SEARCH_URL_PREFIX}{encoded_query}")
     }
 }
@@ -42,33 +43,8 @@ impl SelectionAction for WebSearchAction {
         ))
     }
 
-    fn execute(&self, context: &SelectionContext) -> ActionEffect {
+    fn execute(&self, context: &SelectionContext, _text: &UiText) -> ActionEffect {
         ActionEffect::OpenUrl(Self::build_search_url(context.trimmed_text()))
-    }
-}
-
-fn percent_encode_query_component(input: &str) -> String {
-    let mut encoded = String::with_capacity(input.len() * 2);
-    for byte in input.as_bytes() {
-        match *byte {
-            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'_' | b'.' | b'~' => {
-                encoded.push(*byte as char);
-            }
-            b' ' => encoded.push('+'),
-            other => {
-                encoded.push('%');
-                encoded.push(nibble_to_uppercase_hex(other >> 4));
-                encoded.push(nibble_to_uppercase_hex(other & 0x0F));
-            }
-        }
-    }
-    encoded
-}
-
-const fn nibble_to_uppercase_hex(nibble: u8) -> char {
-    match nibble {
-        0..=9 => (b'0' + nibble) as char,
-        _ => (b'A' + (nibble - 10)) as char,
     }
 }
 

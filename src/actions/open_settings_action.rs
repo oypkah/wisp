@@ -33,7 +33,7 @@ impl SelectionAction for OpenSettingsAction {
         ))
     }
 
-    fn execute(&self, _context: &SelectionContext) -> ActionEffect {
+    fn execute(&self, _context: &SelectionContext, _text: &UiText) -> ActionEffect {
         ActionEffect::OpenSettings
     }
 }

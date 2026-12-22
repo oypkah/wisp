@@ -114,5 +114,5 @@ pub trait SelectionAction: Send + Sync {
     fn evaluate(&self, context: &SelectionContext, text: &UiText) -> Option<ActionDescriptor>;
 
     /// Decides what a click on this action does.
-    fn execute(&self, context: &SelectionContext) -> ActionEffect;
+    fn execute(&self, context: &SelectionContext, text: &UiText) -> ActionEffect;
 }

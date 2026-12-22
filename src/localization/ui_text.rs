@@ -9,6 +9,8 @@ pub const SHORTCUT_PLACEHOLDER: &str = "{shortcut}";
 pub struct UiText {
     /// Lets DirectWrite pick the right font for scripts Segoe UI does not cover.
     pub locale_name: PCWSTR,
+    /// What Google Translate calls this language.
+    pub translation_language: &'static str,
     /// The language's own name, as listed in the settings.
     pub language_name: &'static str,
     pub tray_tooltip_active: &'static str,
@@ -26,6 +28,7 @@ pub struct UiText {
     pub tooltip_paste: &'static str,
     pub tooltip_change_case: &'static str,
     pub tooltip_clean_whitespace: &'static str,
+    pub tooltip_translate: &'static str,
     pub tooltip_web_search: &'static str,
     pub tooltip_open_link: &'static str,
     pub tooltip_reveal_path: &'static str,

@@ -25,7 +25,7 @@ impl SelectionAction for CopyTextAction {
         Some(ActionDescriptor::icon_only(ACTION_ID_COPY_TEXT, text.tooltip_copy, GLYPH_COPY))
     }
 
-    fn execute(&self, context: &SelectionContext) -> ActionEffect {
+    fn execute(&self, context: &SelectionContext, _text: &UiText) -> ActionEffect {
         ActionEffect::CopyText(context.raw_text().to_string())
     }
 }

@@ -41,7 +41,7 @@ impl SelectionAction for CleanWhitespaceAction {
         })
     }
 
-    fn execute(&self, context: &SelectionContext) -> ActionEffect {
+    fn execute(&self, context: &SelectionContext, _text: &UiText) -> ActionEffect {
         ActionEffect::replace_or_copy(context, &Self::collapse_whitespace(context.trimmed_text()))
     }
 }
@@ -59,7 +59,7 @@ mod tests {
     #[test]
     fn collapses_line_breaks_tabs_and_repeated_spaces() {
         assert_eq!(
-            CleanWhitespaceAction.execute(&context("hello   \n\t  world")),
+            CleanWhitespaceAction.execute(&context("hello   \n\t  world"), &ENGLISH),
             ActionEffect::ReplaceSelection("hello world".to_string())
         );
     }

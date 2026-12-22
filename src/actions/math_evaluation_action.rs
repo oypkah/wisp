@@ -168,7 +168,7 @@ impl SelectionAction for MathEvaluationAction {
         ))
     }
 
-    fn execute(&self, context: &SelectionContext) -> ActionEffect {
+    fn execute(&self, context: &SelectionContext, _text: &UiText) -> ActionEffect {
         Self::evaluate_expression(context.trimmed_text())
             .map_or(ActionEffect::None, |result_text| {
                 ActionEffect::replace_or_copy(context, &result_text)
