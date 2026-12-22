@@ -1,0 +1,17 @@
+# Security
+
+Wisp reads the text you select, uses the clipboard, and listens to the mouse, so reports about its security are very welcome.
+
+## Report a problem
+
+Please do not open a public issue. [Report it privately](https://github.com/oypkah/wisp/security/advisories/new) on GitHub instead, and describe what happens, how to reproduce it, and which version you use.
+
+Only the [latest version](https://github.com/oypkah/wisp/releases/latest) receives fixes.
+
+## What Wisp has access to
+
+- **Selected text.** It is read after you select it with the mouse, and it is not stored or logged.
+- **Clipboard.** Wisp uses it for some applications and for replacing text, and then puts your own contents back.
+- **Mouse.** Wisp listens to it while it runs, to notice when you have selected something.
+- **Keyboard.** Wisp listens to it only while the bar is open, while you record a new shortcut, and while another application holds the shortcut for reading text from the screen.
+- **Internet.** Wisp makes no connections itself. The README lists [what your browser gets](README.md#what-goes-online) when you click a button that opens it.
