@@ -1,6 +1,31 @@
-// Compile after changing this file, the icon, the cursors, or the manifest:
+// Compile after changing this file, the version, the icon, the cursors, or the manifest:
 //   rc.exe /nologo /fo assets\wisp.res assets\wisp.rc
 1 ICON "wisp.ico"
 2 CURSOR "open_hand.cur"
 3 CURSOR "closed_hand.cur"
 1 24 "wisp.manifest"
+
+// Shown in the file properties and in the startup apps of Windows. The version has to match
+// `Cargo.toml`, which a test checks.
+1 VERSIONINFO
+FILEVERSION 0,1,0,0
+PRODUCTVERSION 0,1,0,0
+BEGIN
+    BLOCK "StringFileInfo"
+    BEGIN
+        BLOCK "040904B0" // English (United States), Unicode
+        BEGIN
+            VALUE "CompanyName", "Wisp contributors"
+            VALUE "FileDescription", "Wisp"
+            VALUE "FileVersion", "0.1.0"
+            VALUE "LegalCopyright", "MIT License"
+            VALUE "OriginalFilename", "wisp.exe"
+            VALUE "ProductName", "Wisp"
+            VALUE "ProductVersion", "0.1.0"
+        END
+    END
+    BLOCK "VarFileInfo"
+    BEGIN
+        VALUE "Translation", 0x0409, 0x04B0
+    END
+END

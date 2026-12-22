@@ -1,4 +1,4 @@
-//! Links the precompiled icon, cursors, and manifest into `wisp.exe`. The compiled file is
+//! Links the precompiled icon, cursors, manifest, and version into `wisp.exe`. The compiled file is
 //! kept in `assets/`, so building does not require the Windows SDK's `rc.exe`.
 
 fn main() {

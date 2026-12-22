@@ -140,3 +140,19 @@ fn run_message_loop() {
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn compiled_resources_carry_the_package_version() {
+        let version: Vec<u8> = concat!("ProductVersion\0", env!("CARGO_PKG_VERSION"), "\0")
+            .encode_utf16()
+            .flat_map(u16::to_le_bytes)
+            .collect();
+        let resources = include_bytes!("../assets/wisp.res");
+        assert!(
+            resources.windows(version.len()).any(|bytes| bytes == version),
+            "set the version in assets/wisp.rc and recompile it"
+        );
+    }
+}
