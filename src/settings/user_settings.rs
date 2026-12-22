@@ -12,6 +12,8 @@ const KEY_LANGUAGE: &str = "language";
 const FOLLOWS_SYSTEM: &str = "system";
 const KEY_THEME: &str = "theme";
 const KEY_ACCENT: &str = "accent";
+const KEY_STARTUP_DEFAULT_APPLIED: &str = "startup_default_applied";
+const VALUE_TRUE: &str = "true";
 const KEY_ACTION_ORDER: &str = "action_order";
 const ACTION_ORDER_SEPARATOR: &str = ",";
 const KEY_DISABLED_ACTION: &str = "disabled_action";
@@ -55,6 +57,9 @@ pub struct UserSettings {
     pub language: LanguagePreference,
     pub theme: ThemePreference,
     pub accent: AccentPreference,
+    /// Set once Wisp has turned on "start with Windows" by itself, so that it
+    /// never overrides a user who turns it off.
+    pub is_startup_default_applied: bool,
     /// Identifiers in the order chosen by the user; empty for the default order.
     pub action_order: Vec<String>,
     disabled_actions: BTreeSet<String>,
@@ -75,6 +80,9 @@ impl UserSettings {
                 KEY_ACCENT => {
                     settings.accent = RgbaColor::from_hex_code(value)
                         .map_or(AccentPreference::System, AccentPreference::Fixed);
+                }
+                KEY_STARTUP_DEFAULT_APPLIED => {
+                    settings.is_startup_default_applied = value == VALUE_TRUE;
                 }
                 KEY_ACTION_ORDER => {
                     settings.action_order =
@@ -104,6 +112,9 @@ impl UserSettings {
             format!("{KEY_THEME}={}", self.theme.storage_name()),
             format!("{KEY_ACCENT}={accent}"),
         ];
+        if self.is_startup_default_applied {
+            lines.push(format!("{KEY_STARTUP_DEFAULT_APPLIED}={VALUE_TRUE}"));
+        }
         if !self.action_order.is_empty() {
             let order = self.action_order.join(ACTION_ORDER_SEPARATOR);
             lines.push(format!("{KEY_ACTION_ORDER}={order}"));
@@ -166,6 +177,7 @@ mod tests {
             language: LanguagePreference::Fixed(UiLanguage::Turkish),
             theme: ThemePreference::Dark,
             accent: AccentPreference::Fixed(RgbaColor::new(0x0A, 0xB0, 0xFF, 0xFF)),
+            is_startup_default_applied: true,
             action_order: vec!["copy_text".to_string(), "cut_text".to_string()],
             ..UserSettings::default()
         };

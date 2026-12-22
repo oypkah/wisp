@@ -27,6 +27,7 @@ use crate::actions::action_registry::ActionRegistry;
 use crate::application::ApplicationController;
 use crate::constants::window_identifiers::{OVERLAY_WINDOW_TITLE, SINGLE_INSTANCE_MUTEX_NAME};
 use crate::platform::overlay_window::OverlayWindow;
+use crate::platform::startup_registration::set_starts_with_windows;
 use crate::platform::user_locale::resolve_ui_text;
 use crate::selection::clipboard_fallback_reader::ClipboardFallbackReader;
 use crate::selection::selection_reader::FallbackChainSelectionReader;
@@ -89,6 +90,7 @@ fn main() {
 
     let settings_store = SettingsStore::load_for_current_user();
     let text = resolve_ui_text(settings_store.current().language);
+    let should_enable_startup = settings_store.claim_startup_default();
 
     if let Err(startup_error) = start_application(settings_store) {
         let failure_message = text.startup_failure_message;
@@ -97,6 +99,10 @@ fn main() {
             MessageBoxW(None, &message, OVERLAY_WINDOW_TITLE, MB_OK | MB_ICONERROR);
         }
         return;
+    }
+
+    if should_enable_startup {
+        set_starts_with_windows(true);
     }
 
     run_message_loop();

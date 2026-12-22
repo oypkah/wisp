@@ -54,7 +54,7 @@ To add a button, implement `SelectionAction` in `src/actions/` and register it i
 - The user's clipboard must survive every operation. If it cannot be backed up, the copy shortcut is not sent.
 - Editing shortcuts are never sent to terminals or File Explorer (`CLIPBOARD_FALLBACK_BLOCKED_WINDOW_CLASSES`). Chromium windows get `Ctrl+Insert` instead of `Ctrl+C`, which could interrupt an embedded terminal.
 - Replacing goes through the clipboard and `Ctrl+V`, because `ValuePattern.SetValue` in UI Automation replaces the whole field instead of the selection.
-- Settings live in `%APPDATA%\Wisp\settings.ini`; "start with Windows" lives only in the registry.
+- Settings live in `%APPDATA%\Wisp\settings.ini`; "start with Windows" lives only in the registry. Wisp turns it on once per user and notes that in the settings file.
 
 ## Conventions
 

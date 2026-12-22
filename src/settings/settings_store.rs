@@ -41,14 +41,31 @@ impl SettingsStore {
         }
     }
 
+    /// Returns `true` only once per user, and never when that cannot be saved.
+    pub fn claim_startup_default(&self) -> bool {
+        if self.current().is_startup_default_applied {
+            return false;
+        }
+        self.current.borrow_mut().is_startup_default_applied = true;
+        self.save().is_ok_and(|is_saved| is_saved)
+    }
+
     pub fn current(&self) -> Ref<'_, UserSettings> {
         self.current.borrow()
     }
 
     pub fn update(&self, change: impl FnOnce(&mut UserSettings)) {
         change(&mut self.current.borrow_mut());
-        if let Some(file_path) = &self.file_path {
-            let _ = write_atomically(file_path, &self.current().serialize());
+        let _ = self.save();
+    }
+
+    /// `Ok(false)` when changes are kept in memory only.
+    fn save(&self) -> std::io::Result<bool> {
+        match &self.file_path {
+            Some(file_path) => {
+                write_atomically(file_path, &self.current().serialize()).map(|()| true)
+            }
+            None => Ok(false),
         }
     }
 }
@@ -82,5 +99,19 @@ mod tests {
         let _ = fs::remove_dir_all(&folder);
         assert!(is_equal);
         assert!(reloaded.current().is_application_excluded("KeePass.exe"));
+    }
+
+    #[test]
+    fn startup_default_is_claimed_once_even_with_an_older_settings_file() {
+        let folder = std::env::temp_dir().join(format!("wisp-startup-test-{}", std::process::id()));
+        let file_path = folder.join(SETTINGS_FILE_NAME);
+        write_atomically(&file_path, "theme=dark\n").expect("settings file");
+
+        let first_claim = SettingsStore::load(Some(file_path.clone())).claim_startup_default();
+        let second_claim = SettingsStore::load(Some(file_path)).claim_startup_default();
+        let _ = fs::remove_dir_all(&folder);
+        assert!(first_claim);
+        assert!(!second_claim);
+        assert!(!SettingsStore::load(None).claim_startup_default());
     }
 }
