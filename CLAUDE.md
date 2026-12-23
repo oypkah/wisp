@@ -14,7 +14,7 @@ cargo clippy --all-targets -- -D warnings
 cargo test                                       # all tests
 cargo test follows_turkish_dotted                # one test, by part of its name
 cargo test math_evaluation_action                # all tests of one module
-cargo test -- --ignored                          # uses the real clipboard and downloads the latest release
+cargo test -- --ignored                          # uses the real clipboard and downloads the latest release and exchange rates
 ```
 
 - Wisp is a single-instance tray application. A running instance locks `wisp.exe`, so exit it from the tray menu before a release build.
@@ -29,8 +29,24 @@ cargo test -- --ignored                          # uses the real clipboard and d
 1. `MouseSelectionDetector` runs a low-level mouse hook on its own thread, because Windows delivers every mouse event through it. The hook only touches atomics and posts `WM_APP_*` messages.
 2. The controller drops the gesture when Wisp is paused, or when the application is fullscreen or excluded in the settings.
 3. `SelectionWorker`, a background thread with its own COM apartment, reads the text through a chain of `SelectionReader`s: UI Automation first, then a simulated copy with the clipboard restored afterwards. It also records whether the text can be edited (`SelectionEditability`) and which window was active.
-4. `ActionRegistry` evaluates the enabled `SelectionAction`s against the `SelectionContext`, and the pill opens. `OverlayDismissalWatcher` holds the keyboard and window hooks only while it is visible.
+4. `ActionRegistry` evaluates the enabled `SelectionAction`s against the `SelectionContext` and the `ActionEnvironment`, and the pill opens. `OverlayDismissalWatcher` holds the keyboard and window hooks only while it is visible.
 5. A clicked action returns an `ActionEffect` and never touches another application itself. The pill closes first; then copying and opening run on the UI thread, while cutting, pasting, and replacing run on `SelectionWorker`, and only if the recorded window is still active.
+
+### Results and buttons
+
+- `ActionPlacement` divides the bar into three parts. A `Result` is something Wisp has found out about the selection, a `Button` is a tool for any text, and `End` is the button that opens the settings.
+- Results always come first. Only the first one that applies is shown, in the order of `ActionRegistry::with_default_actions`. The user can turn them off but not move them, so only buttons are in `action_order`.
+- A result has to be certain. Text that could mean something else has none, such as `03/04/2027` without a regional order, `5 pounds`, or a time in `CST`.
+- `RegionalFormat` holds the formats set in Windows: separators, measurement system, order of dates, and currency. `NumberNotation` reads numbers and writes results in the notation of the selection.
+- `language_format.rs` lets Windows write weekdays, relative days, and names of currencies in the language of the interface.
+
+To add a result or a built-in button, implement `SelectionAction` in `src/actions/` and register it in `ActionRegistry::with_default_actions`. The settings window lists it automatically.
+
+### Exchange rates
+
+- `ExchangeRateProvider` downloads the daily file of the European Central Bank when an amount in another currency is selected and there are no rates from today yet. There is no timer.
+- Until then the result is a placeholder with `needs_exchange_rates`. `WM_APP_EXCHANGE_RATES_READY` replaces it in place, because `width_sample` has reserved the space.
+- The file stays in `%APPDATA%\Wisp` for days without internet. Its modification date is the day of the download. Rates that could not be renewed show their date after a few days and are not used after a month.
 
 ### Buttons the user adds
 
@@ -39,8 +55,6 @@ cargo test -- --ignored                          # uses the real clipboard and d
 - `complete_address` allows only `http` and `https`, because other schemes can start programs. The selected text is always percent-encoded.
 - An address contains `{text}` in the settings file. The dialog shows and accepts the word in `UiText::selection_placeholder` instead.
 - An icon outside the private use area of Unicode is drawn as a letter, so a button without an icon shows the first letter of its name.
-
-To add a built-in button, implement `SelectionAction` in `src/actions/` and register it in `ActionRegistry::with_default_actions`. The settings window lists it automatically.
 
 ### Reading text from the screen
 
@@ -69,6 +83,7 @@ To add a built-in button, implement `SelectionAction` in `src/actions/` and regi
 ### Interface languages
 
 - Every user-visible string is a field of `UiText` in `src/localization/`, filled in once per language, so a missing translation does not compile.
+- `unit_names` and `currency_names` are the words that are recognized in selections, in addition to symbols and the English words.
 - `resolve_ui_text` picks the language: the Windows display language by default, a fixed one if chosen in the settings, and English when Windows uses an unsupported language. This is separate from the regional format, which drives decimal separators and Turkish casing.
 - To add a language, add its strings file and a `UiLanguage` variant, including its entry in `UiLanguage::ALL`. The settings list it automatically.
 - Controls in the settings window have fixed widths. `every_translation_fits_its_place` measures every translation with the real fonts and lists the ones that are too long.

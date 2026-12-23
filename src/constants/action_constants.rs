@@ -7,6 +7,11 @@ use crate::domain::action_identifier::ActionIdentifier;
 pub const ACTION_ID_MATH_EVALUATION: ActionIdentifier = ActionIdentifier::BuiltIn("math_evaluation");
 pub const ACTION_ID_COLOR_PREVIEW: ActionIdentifier = ActionIdentifier::BuiltIn("color_preview");
 pub const ACTION_ID_OPEN_TARGET: ActionIdentifier = ActionIdentifier::BuiltIn("open_target");
+pub const ACTION_ID_UNIT_CONVERSION: ActionIdentifier = ActionIdentifier::BuiltIn("unit_conversion");
+pub const ACTION_ID_CURRENCY_CONVERSION: ActionIdentifier =
+    ActionIdentifier::BuiltIn("currency_conversion");
+pub const ACTION_ID_DATE_AND_TIME: ActionIdentifier = ActionIdentifier::BuiltIn("date_and_time");
+pub const ACTION_ID_BANK_ACCOUNT: ActionIdentifier = ActionIdentifier::BuiltIn("bank_account");
 pub const ACTION_ID_COPY_TEXT: ActionIdentifier = ActionIdentifier::BuiltIn("copy_text");
 pub const ACTION_ID_CUT_TEXT: ActionIdentifier = ActionIdentifier::BuiltIn("cut_text");
 pub const ACTION_ID_PASTE_TEXT: ActionIdentifier = ActionIdentifier::BuiltIn("paste_text");
@@ -22,6 +27,8 @@ pub const SHELL_VERB_OPEN: PCWSTR = w!("open");
 
 pub const SCHEME_HTTP_PREFIX: &str = "http://";
 pub const SCHEME_HTTPS_PREFIX: &str = "https://";
+/// Opens a new message in the mail program.
+pub const SCHEME_MAIL_PREFIX: &str = "mailto:";
 pub const DOMAIN_WWW_PREFIX: &str = "www.";
 pub const RGB_FUNCTION_PREFIX: &str = "rgb(";
 pub const RGBA_FUNCTION_PREFIX: &str = "rgba(";
@@ -48,4 +55,5 @@ pub const MAP_URL_PREFIX: &str = "https://www.google.com/maps/search/?api=1&quer
 pub const FILE_EXPLORER_EXECUTABLE: PCWSTR = w!("explorer.exe");
 pub const FILE_EXPLORER_SELECT_ARGUMENT: &str = "/select,";
 
-pub const MATH_RESULT_LABEL_PREFIX: &str = "= ";
+/// In front of exact results.
+pub const RESULT_LABEL_PREFIX: &str = "= ";

@@ -2,7 +2,7 @@
 //! renders a live color swatch inside the pill, and copies the converted format.
 
 use crate::actions::selection_action::{
-    ActionDescriptor, ActionEffect, ActionEnvironment, SelectionAction,
+    ActionDescriptor, ActionEffect, ActionEnvironment, ActionPlacement, SelectionAction,
 };
 use crate::constants::action_constants::{
     ACTION_ID_COLOR_PREVIEW, HEX_COLOR_PREFIX, RGB_FUNCTION_PREFIX, RGBA_FUNCTION_PREFIX,
@@ -92,12 +92,16 @@ impl SelectionAction for ColorPreviewAction {
         text.settings_label_color
     }
 
+    fn settings_hint(&self, text: &UiText) -> &'static str {
+        text.settings_hint_color
+    }
+
     fn settings_glyph(&self) -> char {
         GLYPH_COLOR
     }
 
-    fn is_contextual_highlight(&self) -> bool {
-        true
+    fn placement(&self) -> ActionPlacement {
+        ActionPlacement::Result
     }
 
     fn evaluate(

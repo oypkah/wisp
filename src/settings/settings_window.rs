@@ -35,6 +35,7 @@ use crate::constants::window_identifiers::{
     SETTINGS_WINDOW_CLASS_NAME, WM_APP_LANGUAGE_CHANGED, WM_APP_UPDATE_STATE_CHANGED,
 };
 use crate::domain::action_identifier::ActionIdentifier;
+use crate::domain::currency::Currency;
 use crate::domain::geometry::{DpiScale, LogicalPoint, LogicalRect, PhysicalPoint, PhysicalRect};
 use crate::domain::keyboard_shortcut::{KeyboardShortcut, ShortcutModifiers};
 use crate::domain::web_button::{CustomPage, WebButtonTarget, WebSite};
@@ -44,6 +45,7 @@ use crate::platform::application_catalog::list_running_applications;
 use crate::platform::application_icon::load_application_icon;
 use crate::platform::display_environment::query_monitor_at_point;
 use crate::platform::global_shortcut::{GlobalShortcut, pressed_keys};
+use crate::platform::language_format::currency_name;
 use crate::platform::mouse_cursor::{MouseCursor, show_mouse_cursor};
 use crate::platform::native_window::{
     apply_suggested_bounds, apply_title_bar_theme, center_on_monitor, client_size_px,
@@ -53,7 +55,9 @@ use crate::platform::startup_registration::{set_starts_with_windows, starts_with
 use crate::platform::system_theme::{
     accent_shade_for_theme, is_dark_theme_active, resolve_theme_colors,
 };
-use crate::platform::user_locale::{resolve_ui_language, resolve_ui_text};
+use crate::platform::user_locale::{
+    resolve_ui_language, resolve_ui_text, user_regional_format,
+};
 use crate::rendering::direct2d_canvas::{Direct2dCanvas, TextAlignment};
 use crate::rendering::form_controls::{
     CONTROL_CORNER_RADIUS_DIP, draw_control_box, draw_segment,
@@ -64,8 +68,8 @@ use crate::rendering::scroll_bar::{SCROLL_STRIP_WIDTH_DIP, ScrollBar};
 use crate::rendering::window_painter::WindowPainter;
 use crate::settings::button_editor::{ButtonEditorStyle, edit_custom_page};
 use crate::settings::settings_layout::{
-    ElementVisual, SIDEBAR_WIDTH_DIP, SettingsCommand, SettingsLayout, ShortcutFieldState,
-    SystemState, WINDOW_HEIGHT_DIP, WINDOW_WIDTH_DIP,
+    ElementVisual, LABEL_GLYPH_WIDTH_DIP, SIDEBAR_WIDTH_DIP, SettingsCommand, SettingsLayout,
+    ShortcutFieldState, SystemState, WINDOW_HEIGHT_DIP, WINDOW_WIDTH_DIP,
 };
 use crate::settings::settings_page::SettingsPage;
 use crate::settings::settings_store::SettingsStore;
@@ -78,7 +82,6 @@ const HINT_FONT_SIZE_DIP: f32 = 12.0;
 const ROW_ICON_FONT_SIZE_DIP: f32 = 12.5;
 const GLYPH_FONT_SIZE_DIP: f32 = 15.0;
 const CHEVRON_FONT_SIZE_DIP: f32 = 10.0;
-const LABEL_GLYPH_WIDTH_DIP: f32 = 26.0;
 const CARD_CORNER_RADIUS_DIP: f32 = 8.0;
 const TOGGLE_WIDTH_DIP: f32 = 38.0;
 const TOGGLE_HEIGHT_DIP: f32 = 20.0;
@@ -540,7 +543,13 @@ impl SettingsWindow {
                     self.services.store.update(|settings| settings.accent = accent);
                 }
             }
-            SettingsCommand::ToggleAction(identifier) => {
+            SettingsCommand::ChooseCurrency => {
+                if let Some(currency) = self.choose_currency(self.visible_bounds(index)) {
+                    self.services.store.update(|settings| settings.target_currency = currency);
+                }
+            }
+            SettingsCommand::ToggleResult(identifier)
+            | SettingsCommand::ToggleAction(identifier) => {
                 self.services.store.update(|settings| settings.toggle_action(identifier));
             }
             SettingsCommand::AddWebButton => {
@@ -613,6 +622,26 @@ impl SettingsWindow {
             .collect();
         let chosen = self.choose_from_menu(dropdown_bounds, &entries)?;
         choices.get(chosen).copied()
+    }
+
+    /// The inner `None` stands for the currency of the Windows region.
+    fn choose_currency(&self, dropdown_bounds: LogicalRect) -> Option<Option<Currency>> {
+        let current = self.services.store.current().target_currency;
+        let text = self.ui_text();
+        let regional = format!("{} ({})", text.settings_theme_system, user_regional_format().currency);
+        let mut choices: Vec<(String, Option<Currency>)> = Currency::all()
+            .map(|currency| {
+                let name = currency_name(currency, text.locale_name).unwrap_or_default();
+                (format!("{name} ({currency})"), Some(currency))
+            })
+            .collect();
+        choices.insert(0, (regional, None));
+        let entries: Vec<MenuEntry> = choices
+            .iter()
+            .map(|(name, choice)| MenuEntry::Choice { text: name, is_selected: *choice == current })
+            .collect();
+        let chosen = self.choose_from_menu(dropdown_bounds, &entries)?;
+        choices.get(chosen).map(|&(_, choice)| choice)
     }
 
     fn screen_bounds(&self, bounds: LogicalRect) -> PhysicalRect {
@@ -908,6 +937,7 @@ fn build_layout(
     );
     let system_state = SystemState {
         starts_with_windows: starts_with_windows(),
+        regional_currency: user_regional_format().currency,
         update: services.updater.state(),
     };
     SettingsLayout::build(page, &settings, &actions, system_state, shortcut_field_state, text)
@@ -1319,10 +1349,21 @@ mod tests {
                 (ShortcutFieldState::Waiting, UpdateState::Available(long_version)),
                 (ShortcutFieldState::Rejected, UpdateState::Downloading),
             ] {
-                let system_state = SystemState { starts_with_windows: false, update };
-                let layouts = SettingsPage::ALL.map(|page| {
+                let system_state = SystemState {
+                    starts_with_windows: false,
+                    regional_currency: Currency::EURO,
+                    update,
+                };
+                let mut layouts = SettingsPage::ALL
+                    .map(|page| {
+                        SettingsLayout::build(page, &settings, &actions, system_state, state, text)
+                    })
+                    .to_vec();
+                layouts.extend(Currency::all().map(|regional_currency| {
+                    let page = SettingsPage::Results;
+                    let system_state = SystemState { regional_currency, ..system_state };
                     SettingsLayout::build(page, &settings, &actions, system_state, state, text)
-                });
+                }));
                 let elements = layouts.iter().flat_map(|layout| {
                     let elements = layout.elements.iter().enumerate();
                     elements.map(move |(index, element)| (layout, index, element))
@@ -1330,7 +1371,7 @@ mod tests {
                 for (layout, index, element) in elements {
                     let (label, font_size, is_bold) = match &element.visual {
                         ElementVisual::PageTitle(label) => (*label, PAGE_TITLE_FONT_SIZE_DIP, true),
-                        ElementVisual::Hint(label) => (*label, HINT_FONT_SIZE_DIP, false),
+                        ElementVisual::Hint(label) => (label.as_ref(), HINT_FONT_SIZE_DIP, false),
                         ElementVisual::Label { text, .. }
                         | ElementVisual::Dropdown(text)
                         | ElementVisual::ShortcutField { text, .. } => {

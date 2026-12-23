@@ -1,16 +1,16 @@
-//! Opens selected URLs in the browser, shows selected coordinates on a map, and
-//! reveals selected file paths in File Explorer. Selected files are never launched.
+//! Opens selected URLs in the browser, shows selected coordinates on a map, starts
+//! a message to selected e-mail addresses, and reveals selected file paths in File Explorer. Selected files are never launched.
 
 use std::path::Path;
 
 use crate::actions::selection_action::{
-    ActionDescriptor, ActionEffect, ActionEnvironment, SelectionAction,
+    ActionDescriptor, ActionEffect, ActionEnvironment, ActionPlacement, SelectionAction,
 };
 use crate::constants::action_constants::{
     ACTION_ID_OPEN_TARGET, DOMAIN_WWW_PREFIX, FILE_EXPLORER_SELECT_ARGUMENT, MAP_URL_PREFIX,
-    SCHEME_HTTP_PREFIX, SCHEME_HTTPS_PREFIX,
+    SCHEME_HTTP_PREFIX, SCHEME_HTTPS_PREFIX, SCHEME_MAIL_PREFIX,
 };
-use crate::constants::theme_palette::{GLYPH_MAP_PIN, GLYPH_OPEN_EXTERNAL};
+use crate::constants::theme_palette::{GLYPH_MAIL, GLYPH_MAP_PIN, GLYPH_OPEN_EXTERNAL};
 use crate::domain::action_identifier::ActionIdentifier;
 use crate::domain::coordinates::Coordinates;
 use crate::domain::selection_context::SelectionContext;
@@ -18,6 +18,7 @@ use crate::domain::url_encoding::percent_encode;
 use crate::localization::ui_text::UiText;
 use crate::platform::display_environment::is_network_drive;
 
+const MINIMUM_DOMAIN_ENDING_LENGTH: usize = 2;
 const NETWORK_PATH_PREFIX: &str = r"\\";
 const CHARACTERS_INVALID_IN_PATHS: &[char] = &['"', '<', '>', '|', '?', '*'];
 
@@ -26,10 +27,28 @@ fn is_invalid_in_url(character: char) -> bool {
     character == '"' || character.is_whitespace()
 }
 
+/// Only plain addresses, because a mail program could read anything else in them
+/// as a command.
+fn is_email_address(text: &str) -> bool {
+    let Some((name, domain)) = text.split_once('@') else {
+        return false;
+    };
+    let has_only = |part: &str, punctuation: &[char]| {
+        !part.is_empty()
+            && part.chars().all(|ch| ch.is_ascii_alphanumeric() || punctuation.contains(&ch))
+    };
+    let (_, ending) = domain.rsplit_once('.').unwrap_or_default();
+    name.split('.').all(|part| has_only(part, &['_', '+', '-']))
+        && domain.split('.').all(|part| has_only(part, &['-']) && !part.starts_with('-'))
+        && ending.len() >= MINIMUM_DOMAIN_ENDING_LENGTH
+        && ending.chars().all(|character| character.is_ascii_alphabetic())
+}
+
 #[derive(Clone, Debug, PartialEq)]
 enum DetectedTarget {
     WebUrl(String),
     MapLocation(Coordinates),
+    EmailAddress(String),
     FilesystemPath(String),
     /// `\\server\share` itself, which has no parent folder to select it in.
     NetworkShareRoot(String),
@@ -63,6 +82,13 @@ impl OpenTargetAction {
             return Some(DetectedTarget::WebUrl(format!(
                 "{SCHEME_HTTPS_PREFIX}{stripped}"
             )));
+        }
+
+        let address = lower.strip_prefix(SCHEME_MAIL_PREFIX).map_or(stripped, |address| {
+            &stripped[stripped.len() - address.len()..]
+        });
+        if is_email_address(address) {
+            return Some(DetectedTarget::EmailAddress(address.to_string()));
         }
 
         Self::classify_filesystem_path(stripped)
@@ -127,12 +153,16 @@ impl SelectionAction for OpenTargetAction {
         text.settings_label_open
     }
 
+    fn settings_hint(&self, text: &UiText) -> &'static str {
+        text.settings_hint_open
+    }
+
     fn settings_glyph(&self) -> char {
         GLYPH_OPEN_EXTERNAL
     }
 
-    fn is_contextual_highlight(&self) -> bool {
-        true
+    fn placement(&self) -> ActionPlacement {
+        ActionPlacement::Result
     }
 
     fn evaluate(
@@ -147,6 +177,9 @@ impl SelectionAction for OpenTargetAction {
             }
             DetectedTarget::MapLocation(_) => {
                 (text.label_open_map, text.tooltip_open_map, GLYPH_MAP_PIN)
+            }
+            DetectedTarget::EmailAddress(_) => {
+                (text.label_write_email, text.tooltip_write_email, GLYPH_MAIL)
             }
             DetectedTarget::FilesystemPath(_) | DetectedTarget::NetworkShareRoot(_) => {
                 (text.label_reveal_path, text.tooltip_reveal_path, GLYPH_OPEN_EXTERNAL)
@@ -171,6 +204,9 @@ impl SelectionAction for OpenTargetAction {
             Some(DetectedTarget::MapLocation(coordinates)) => {
                 let query = percent_encode(&coordinates.to_string());
                 ActionEffect::OpenUrl(format!("{MAP_URL_PREFIX}{query}"))
+            }
+            Some(DetectedTarget::EmailAddress(address)) => {
+                ActionEffect::OpenUrl(format!("{SCHEME_MAIL_PREFIX}{address}"))
             }
             Some(DetectedTarget::FilesystemPath(path)) => ActionEffect::OpenFileExplorer {
                 arguments: Self::build_explorer_arguments(&path, true),
@@ -219,6 +255,25 @@ mod tests {
             ))
         );
         assert!(OpenTargetAction::classify_target("just some selected sentence").is_none());
+    }
+
+    #[test]
+    fn only_plain_email_addresses_are_recognized() {
+        for (text, address) in [
+            ("name.surname+tag@mail.example.com", "name.surname+tag@mail.example.com"),
+            ("<name@example.com>", "name@example.com"),
+            ("MAILTO:Name@example.com", "Name@example.com"),
+        ] {
+            let expected = Some(DetectedTarget::EmailAddress(address.to_string()));
+            assert_eq!(OpenTargetAction::classify_target(text), expected, "{text}");
+        }
+        for text in [
+            "name@example", "@example.com", "name@", "a b@example.com", "a@b@example.com",
+            "name@example.com?attach=C:\\file", "name@.com", "name@example.1", "name.@example.com",
+            "name@example.com%0Acc",
+        ] {
+            assert!(OpenTargetAction::classify_target(text).is_none(), "{text}");
+        }
     }
 
     #[test]

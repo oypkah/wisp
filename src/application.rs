@@ -19,7 +19,7 @@ use crate::constants::layout_metrics::{
 };
 use crate::constants::theme_palette::ThemeColors;
 use crate::constants::window_identifiers::{
-    WM_APP_DISMISS_OVERLAY, WM_APP_LANGUAGE_CHANGED, WM_APP_OPEN_SETTINGS,
+    WM_APP_DISMISS_OVERLAY, WM_APP_EXCHANGE_RATES_READY, WM_APP_LANGUAGE_CHANGED, WM_APP_OPEN_SETTINGS,
     WM_APP_PRACTICE_SUCCEEDED, WM_APP_SCREEN_TEXT_PRACTICE_SUCCEEDED, WM_APP_SCREEN_TEXT_READY,
     WM_APP_SELECTION_GESTURE, WM_APP_SELECTION_READY, WM_APP_TRAY_ICON_EVENT,
     WM_APP_UPDATE_PROGRESS, WM_APP_UPDATE_STATE_CHANGED,
@@ -30,12 +30,14 @@ use crate::domain::geometry::{
     LogicalPoint, PhysicalPoint, PhysicalRect, PopupPlacementRequest, place_popup,
 };
 use crate::domain::selection_context::{SelectionContext, SelectionEditability};
+use crate::exchange_rates::exchange_rate_provider::ExchangeRateProvider;
 use crate::localization::ui_text::UiText;
 use crate::platform::application_catalog::{executable_names_for_window, is_own_window};
 use crate::platform::display_environment::{
     MonitorDescriptor, is_fullscreen_application_active, query_monitor_at_point,
 };
 use crate::platform::global_shortcut::GlobalShortcut;
+use crate::platform::local_time::today;
 use crate::platform::mouse_selection_detector::MouseSelectionDetector;
 use crate::platform::overlay_dismissal_watcher::OverlayDismissalWatcher;
 use crate::platform::overlay_window::{OverlayWindow, WindowMessageHandler};
@@ -43,7 +45,7 @@ use crate::platform::shell_launcher::{open_file_explorer, open_url};
 use crate::platform::system_clipboard::write_clipboard_unicode_text;
 use crate::platform::system_theme::{is_dark_theme_active, resolve_theme_colors};
 use crate::platform::system_tray::{SystemTrayIcon, TrayMenuCommand};
-use crate::platform::user_locale::resolve_ui_text;
+use crate::platform::user_locale::{resolve_ui_text, user_regional_format};
 use crate::rendering::action_bar_presenter::{ActionBarLayout, ActionBarPresenter};
 use crate::rendering::composition_glass_surface::CompositionGlassSurface;
 use crate::rendering::direct2d_canvas::Direct2dCanvas;
@@ -104,6 +106,7 @@ pub struct ApplicationController {
     screen_text_reader: ScreenTextReader,
     global_shortcut: Rc<GlobalShortcut>,
     updater: Rc<Updater>,
+    exchange_rate_provider: ExchangeRateProvider,
     settings_store: Rc<SettingsStore>,
     settings_window_handle: Option<HWND>,
     welcome_window_handle: Option<HWND>,
@@ -149,6 +152,7 @@ impl ApplicationController {
             screen_text_reader: ScreenTextReader::new(overlay_window_handle),
             global_shortcut,
             updater: Rc::new(Updater::new(overlay_window_handle)),
+            exchange_rate_provider: ExchangeRateProvider::new(overlay_window_handle),
             settings_store,
             settings_window_handle: None,
             welcome_window_handle,
@@ -202,7 +206,17 @@ impl ApplicationController {
     }
 
     fn action_environment(&self) -> ActionEnvironment {
-        ActionEnvironment::new(self.ui_text(), self.settings_store.current().assistant)
+        let settings = self.settings_store.current();
+        let region = user_regional_format();
+        let today = today();
+        ActionEnvironment {
+            text: resolve_ui_text(settings.language),
+            assistant: settings.assistant,
+            region,
+            today,
+            target_currency: settings.target_currency.unwrap_or(region.currency),
+            exchange_rates: self.exchange_rate_provider.availability(today),
+        }
     }
 
     fn theme_colors(&self) -> ThemeColors {
@@ -299,23 +313,71 @@ impl ApplicationController {
         }
     }
 
+    fn evaluate_actions(&self, context: &SelectionContext) -> Vec<EvaluatedActionItem> {
+        let settings = self.settings_store.current();
+        self.action_registry.evaluate_for_selection(
+            context,
+            &self.action_environment(),
+            settings.web_buttons(),
+            &settings.action_order,
+            |identifier| settings.is_action_enabled(identifier),
+        )
+    }
+
     fn open_bar_for(&mut self, selection: ExtractedSelection) -> bool {
-        let evaluated_actions = {
-            let settings = self.settings_store.current();
-            self.action_registry.evaluate_for_selection(
-                &selection.context,
-                &self.action_environment(),
-                settings.web_buttons(),
-                &settings.action_order,
-                |identifier| settings.is_action_enabled(identifier),
-            )
-        };
+        let evaluated_actions = self.evaluate_actions(&selection.context);
+        if evaluated_actions.iter().any(|item| item.descriptor.needs_exchange_rates) {
+            self.exchange_rate_provider.start_download();
+        }
         if evaluated_actions.is_empty() {
             self.dismiss_overlay();
             return false;
         }
         let anchor_point = selection.context.anchor_screen_point();
         self.open_bar(anchor_point, evaluated_actions, Some(selection))
+    }
+
+    /// Fills in the result that has been waiting for the exchange rates.
+    fn on_exchange_rates_ready(&mut self) {
+        let Some(session) = &self.active_session else {
+            return;
+        };
+        let (Some(selection), Some(waiting)) = (
+            &session.selection,
+            session.evaluated_actions.iter().find(|item| item.descriptor.needs_exchange_rates),
+        ) else {
+            return;
+        };
+        let identifier = waiting.descriptor.action_identifier;
+        let width_sample = waiting.descriptor.width_sample.clone();
+        let mut evaluated_actions = self.evaluate_actions(&selection.context);
+        if evaluated_actions.is_empty() {
+            self.dismiss_overlay();
+            return;
+        }
+        if let Some(item) =
+            evaluated_actions.iter_mut().find(|item| item.descriptor.action_identifier == identifier)
+        {
+            item.descriptor.width_sample = width_sample;
+        }
+        let factories = &self.graphics_device.factories;
+        let layout = ActionBarPresenter::compute_layout(factories, &mut evaluated_actions);
+        if layout.pill_width_dip == session.layout.pill_width_dip
+            && layout.slots.len() == session.layout.slots.len()
+        {
+            if let Some(session) = &mut self.active_session {
+                session.layout = layout;
+                session.evaluated_actions = evaluated_actions;
+            }
+            self.on_hover_changed();
+            return;
+        }
+        // A result that needs more space than expected moves the other buttons.
+        let selection = self.active_session.take().and_then(|session| session.selection);
+        if let Some(selection) = selection {
+            let anchor_point = selection.context.anchor_screen_point();
+            self.open_bar(anchor_point, evaluated_actions, Some(selection));
+        }
     }
 
     fn open_bar(
@@ -636,6 +698,7 @@ impl WindowMessageHandler for ApplicationController {
                 self.process_update_steps();
             }
             WM_APP_UPDATE_PROGRESS => self.process_update_steps(),
+            WM_APP_EXCHANGE_RATES_READY => self.on_exchange_rates_ready(),
             WM_APP_DISMISS_OVERLAY => {
                 self.dismiss_overlay();
             }

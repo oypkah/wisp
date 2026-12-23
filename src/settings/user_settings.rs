@@ -8,6 +8,7 @@ use std::collections::BTreeSet;
 use crate::constants::theme_palette::RgbaColor;
 use crate::domain::action_identifier::ActionIdentifier;
 use crate::domain::ai_assistant::AiAssistant;
+use crate::domain::currency::Currency;
 use crate::domain::keyboard_shortcut::KeyboardShortcut;
 use crate::domain::web_button::{WebButton, WebButtonTarget};
 use crate::localization::ui_language::{LanguagePreference, UiLanguage};
@@ -18,6 +19,7 @@ const KEY_THEME: &str = "theme";
 const KEY_ACCENT: &str = "accent";
 const KEY_SCREEN_TEXT_SHORTCUT: &str = "screen_text_shortcut";
 const KEY_ASSISTANT: &str = "ai_assistant";
+const KEY_TARGET_CURRENCY: &str = "currency";
 const KEY_STARTUP_DEFAULT_APPLIED: &str = "startup_default_applied";
 const KEY_WELCOME_COMPLETED: &str = "welcome_completed";
 const VALUE_TRUE: &str = "true";
@@ -69,6 +71,8 @@ pub struct UserSettings {
     pub accent: AccentPreference,
     pub screen_text_shortcut: KeyboardShortcut,
     pub assistant: AiAssistant,
+    /// `None` for the currency of the Windows region.
+    pub target_currency: Option<Currency>,
     /// Set once Wisp has turned on "start with Windows" by itself, so that it
     /// never overrides a user who turns it off.
     pub is_startup_default_applied: bool,
@@ -104,6 +108,7 @@ impl UserSettings {
                         KeyboardShortcut::parse(value).unwrap_or_default();
                 }
                 KEY_ASSISTANT => settings.assistant = AiAssistant::from_storage_name(value),
+                KEY_TARGET_CURRENCY => settings.target_currency = Currency::from_code(value),
                 KEY_STARTUP_DEFAULT_APPLIED => {
                     settings.is_startup_default_applied = value == VALUE_TRUE;
                 }
@@ -148,6 +153,9 @@ impl UserSettings {
             format!("{KEY_SCREEN_TEXT_SHORTCUT}={}", self.screen_text_shortcut),
             format!("{KEY_ASSISTANT}={}", self.assistant.storage_name()),
         ];
+        if let Some(currency) = self.target_currency {
+            lines.push(format!("{KEY_TARGET_CURRENCY}={currency}"));
+        }
         if self.is_startup_default_applied {
             lines.push(format!("{KEY_STARTUP_DEFAULT_APPLIED}={VALUE_TRUE}"));
         }
@@ -256,6 +264,7 @@ mod tests {
             accent: AccentPreference::Fixed(RgbaColor::new(0x0A, 0xB0, 0xFF, 0xFF)),
             screen_text_shortcut: KeyboardShortcut::parse("Ctrl + Shift + F9").expect("a shortcut"),
             assistant: AiAssistant::Claude,
+            target_currency: Currency::from_code("USD"),
             is_startup_default_applied: true,
             is_welcome_completed: true,
             is_update_check_disabled: true,

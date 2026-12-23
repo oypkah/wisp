@@ -1,7 +1,7 @@
 //! Opens the settings window from the right end of the bar.
 
 use crate::actions::selection_action::{
-    ActionDescriptor, ActionEffect, ActionEnvironment, SelectionAction,
+    ActionDescriptor, ActionEffect, ActionEnvironment, ActionPlacement, SelectionAction,
 };
 use crate::constants::action_constants::ACTION_ID_OPEN_SETTINGS;
 use crate::constants::theme_palette::GLYPH_SETTINGS;
@@ -24,8 +24,8 @@ impl SelectionAction for OpenSettingsAction {
         GLYPH_SETTINGS
     }
 
-    fn is_permanent(&self) -> bool {
-        true
+    fn placement(&self) -> ActionPlacement {
+        ActionPlacement::End
     }
 
     fn evaluate(

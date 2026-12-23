@@ -1,19 +1,23 @@
 //! Ordered registry that evaluates and dispatches contextual selection actions.
 
 use crate::actions::ask_assistant_action::AskAssistantAction;
+use crate::actions::bank_account_action::BankAccountAction;
 use crate::actions::change_case_action::ChangeCaseAction;
 use crate::actions::clean_whitespace_action::CleanWhitespaceAction;
 use crate::actions::color_preview_action::ColorPreviewAction;
 use crate::actions::copy_text_action::CopyTextAction;
+use crate::actions::currency_conversion_action::CurrencyConversionAction;
 use crate::actions::cut_text_action::CutTextAction;
+use crate::actions::date_and_time_action::DateAndTimeAction;
 use crate::actions::math_evaluation_action::MathEvaluationAction;
 use crate::actions::open_settings_action::OpenSettingsAction;
 use crate::actions::open_target_action::OpenTargetAction;
 use crate::actions::paste_text_action::PasteTextAction;
 use crate::actions::selection_action::{
-    ActionDescriptor, ActionEffect, ActionEnvironment, SelectionAction,
+    ActionDescriptor, ActionEffect, ActionEnvironment, ActionPlacement, SelectionAction,
 };
 use crate::actions::translate_action::TranslateAction;
+use crate::actions::unit_conversion_action::UnitConversionAction;
 use crate::actions::web_search_action::WebSearchAction;
 use crate::constants::action_constants::ACTION_ID_MESSAGE;
 use crate::constants::theme_palette::GLYPH_INFORMATION;
@@ -46,7 +50,9 @@ impl EvaluatedActionItem {
 pub struct ActionSummary {
     pub identifier: ActionIdentifier,
     pub label: String,
+    pub hint: &'static str,
     pub glyph: char,
+    pub placement: ActionPlacement,
 }
 
 pub struct ActionRegistry {
@@ -62,10 +68,15 @@ impl ActionRegistry {
 
     pub fn with_default_actions() -> Self {
         let mut registry = Self::empty();
-        // The default order on the bar. Contextual actions come first.
+        // The order in the settings. The first result that applies is shown.
         registry.register(Box::new(MathEvaluationAction));
+        registry.register(Box::new(UnitConversionAction));
+        registry.register(Box::new(CurrencyConversionAction));
+        registry.register(Box::new(DateAndTimeAction));
         registry.register(Box::new(ColorPreviewAction));
         registry.register(Box::new(OpenTargetAction));
+        registry.register(Box::new(BankAccountAction));
+        // The default order of the buttons, which the user can change.
         registry.register(Box::new(CutTextAction));
         registry.register(Box::new(CopyTextAction));
         registry.register(Box::new(PasteTextAction));
@@ -97,7 +108,8 @@ impl ActionRegistry {
         self.registered_actions.iter().map(Box::as_ref).chain(added_actions)
     }
 
-    /// Actions missing from `action_order` keep their default order at the end.
+    /// Only buttons follow `action_order`. Those missing there keep their default
+    /// order at the end.
     fn ordered_actions<'a>(
         &'a self,
         web_buttons: &'a [WebButton],
@@ -106,10 +118,12 @@ impl ActionRegistry {
         let mut actions: Vec<&dyn SelectionAction> = self.all_actions(web_buttons).collect();
         actions.sort_by_cached_key(|action| {
             let identifier = action.identifier().to_string();
-            action_order
-                .iter()
-                .position(|ordered| *ordered == identifier)
-                .unwrap_or(action_order.len())
+            let position = if action.placement() == ActionPlacement::Button {
+                action_order.iter().position(|ordered| *ordered == identifier)
+            } else {
+                None
+            };
+            (action.placement(), position.unwrap_or(action_order.len()))
         });
         actions
     }
@@ -122,11 +136,13 @@ impl ActionRegistry {
     ) -> Vec<ActionSummary> {
         self.ordered_actions(web_buttons, action_order)
             .into_iter()
-            .filter(|action| !action.is_permanent())
+            .filter(|action| action.placement() != ActionPlacement::End)
             .map(|action| ActionSummary {
                 identifier: action.identifier(),
                 label: action.settings_label(text).to_string(),
+                hint: action.settings_hint(text),
                 glyph: action.settings_glyph(),
+                placement: action.placement(),
             })
             .collect()
     }
@@ -140,34 +156,27 @@ impl ActionRegistry {
         is_action_enabled: impl Fn(ActionIdentifier) -> bool,
     ) -> Vec<EvaluatedActionItem> {
         let mut items: Vec<EvaluatedActionItem> = Vec::new();
-        let mut permanent_items = Vec::new();
-        let mut is_previous_contextual = None;
+        let mut previous_placement = None;
 
         for action in self.ordered_actions(web_buttons, action_order) {
-            if !action.is_permanent() && !is_action_enabled(action.identifier()) {
-                continue;
-            }
-            if let Some(descriptor) = action.evaluate(context, environment) {
-                let evaluated_item = EvaluatedActionItem { descriptor };
-                if action.is_permanent() {
-                    permanent_items.push(evaluated_item);
-                    continue;
+            let placement = action.placement();
+            let is_wanted = match placement {
+                ActionPlacement::Result => {
+                    previous_placement.is_none() && is_action_enabled(action.identifier())
                 }
-                // A subtle line sets contextual actions apart from universal ones.
-                let is_contextual = action.is_contextual_highlight();
+                ActionPlacement::Button => is_action_enabled(action.identifier()),
+                // Alone, it is no reason to open the bar.
+                ActionPlacement::End => !items.is_empty(),
+            };
+            if is_wanted && let Some(descriptor) = action.evaluate(context, environment) {
+                // A subtle line sets the three places apart.
                 if let Some(previous_item) = items.last_mut() {
                     previous_item.descriptor.show_trailing_separator =
-                        is_previous_contextual != Some(is_contextual);
+                        previous_placement != Some(placement);
                 }
-                is_previous_contextual = Some(is_contextual);
-                items.push(evaluated_item);
+                previous_placement = Some(placement);
+                items.push(EvaluatedActionItem { descriptor });
             }
-        }
-
-        // Permanent actions alone are no reason to open the bar.
-        if let Some(last_item) = items.last_mut() {
-            last_item.descriptor.show_trailing_separator = !permanent_items.is_empty();
-            items.extend(permanent_items);
         }
         items
     }
@@ -189,8 +198,10 @@ impl ActionRegistry {
 mod tests {
     use super::*;
     use crate::constants::action_constants::{
-        ACTION_ID_COPY_TEXT, ACTION_ID_CUT_TEXT, ACTION_ID_MATH_EVALUATION,
-        ACTION_ID_OPEN_SETTINGS, ACTION_ID_PASTE_TEXT, ACTION_ID_WEB_SEARCH,
+        ACTION_ID_BANK_ACCOUNT, ACTION_ID_COLOR_PREVIEW, ACTION_ID_COPY_TEXT,
+        ACTION_ID_CURRENCY_CONVERSION, ACTION_ID_CUT_TEXT, ACTION_ID_DATE_AND_TIME,
+        ACTION_ID_MATH_EVALUATION, ACTION_ID_OPEN_SETTINGS, ACTION_ID_OPEN_TARGET,
+        ACTION_ID_PASTE_TEXT, ACTION_ID_UNIT_CONVERSION, ACTION_ID_WEB_SEARCH,
     };
     use crate::domain::selection_context::SelectionEditability;
     use crate::domain::geometry::PhysicalPoint;
@@ -203,7 +214,7 @@ mod tests {
     }
 
     #[test]
-    fn contextual_actions_precede_universal_actions_with_separator() {
+    fn results_precede_buttons_with_separator() {
         let registry = ActionRegistry::with_default_actions();
         let context = SelectionContext::try_new("100 + 25".to_string(), PhysicalPoint::new(0, 0))
             .expect("valid selection");
@@ -298,21 +309,28 @@ mod tests {
             ACTION_ID_COPY_TEXT,
             ActionIdentifier::BuiltIn("removed_action"),
             ACTION_ID_MATH_EVALUATION,
+            ACTION_ID_WEB_SEARCH,
         ]
         .map(|identifier| identifier.to_string());
 
         let items = registry.evaluate_for_selection(&context, &environment(), &[], &order, |_| true);
-        assert_eq!(items[0].descriptor.action_identifier, ACTION_ID_COPY_TEXT);
-        assert_eq!(items[1].descriptor.action_identifier, ACTION_ID_MATH_EVALUATION);
+        // The result stays in front, wherever an older version has put it.
+        assert_eq!(items[0].descriptor.action_identifier, ACTION_ID_MATH_EVALUATION);
+        assert_eq!(items[1].descriptor.action_identifier, ACTION_ID_COPY_TEXT);
+        assert_eq!(items[2].descriptor.action_identifier, ACTION_ID_WEB_SEARCH);
         assert!(items[0].descriptor.show_trailing_separator);
-        assert!(items[1].descriptor.show_trailing_separator);
-        assert!(!items[2].descriptor.show_trailing_separator);
+        assert!(!items[1].descriptor.show_trailing_separator);
         let last_item = items.last().expect("settings button");
         assert_eq!(last_item.descriptor.action_identifier, ACTION_ID_OPEN_SETTINGS);
 
         let summaries = registry.action_summaries(&ENGLISH, &[], &order);
-        assert_eq!(summaries[0].identifier, ACTION_ID_COPY_TEXT);
-        assert_eq!(summaries[1].identifier, ACTION_ID_MATH_EVALUATION);
+        let buttons: Vec<ActionIdentifier> = summaries
+            .iter()
+            .filter(|summary| summary.placement == ActionPlacement::Button)
+            .map(|summary| summary.identifier)
+            .collect();
+        assert_eq!(buttons[..2], [ACTION_ID_COPY_TEXT, ACTION_ID_WEB_SEARCH]);
+        assert_eq!(summaries[0].identifier, ACTION_ID_MATH_EVALUATION);
         assert_eq!(summaries.len(), registry.action_summaries(&ENGLISH, &[], &[]).len());
     }
 
@@ -345,6 +363,26 @@ mod tests {
             registry.execute(identifier, &[], &context, &environment()),
             ActionEffect::None
         );
+    }
+
+    #[test]
+    fn every_kind_of_result_appears_alone_in_front() {
+        let registry = ActionRegistry::with_default_actions();
+        for (text, identifier) in [
+            ("5 mi", ACTION_ID_UNIT_CONVERSION),
+            ("$50", ACTION_ID_CURRENCY_CONVERSION),
+            ("15.03.2027", ACTION_ID_DATE_AND_TIME),
+            ("#2BE4EA", ACTION_ID_COLOR_PREVIEW),
+            ("name@example.com", ACTION_ID_OPEN_TARGET),
+            ("DE89 3704 0044 0532 0130 00", ACTION_ID_BANK_ACCOUNT),
+        ] {
+            let context = SelectionContext::try_new(text.to_string(), PhysicalPoint::new(0, 0))
+                .expect("valid selection");
+            let items =
+                registry.evaluate_for_selection(&context, &environment(), &[], &[], |_| true);
+            assert_eq!(items[0].descriptor.action_identifier, identifier, "{text}");
+            assert_eq!(items[1].descriptor.action_identifier, ACTION_ID_CUT_TEXT, "{text}");
+        }
     }
 
     #[test]

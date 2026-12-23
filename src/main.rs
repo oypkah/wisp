@@ -6,6 +6,7 @@ mod actions;
 mod application;
 mod constants;
 mod domain;
+mod exchange_rates;
 mod localization;
 mod platform;
 mod rendering;

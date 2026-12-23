@@ -1,14 +1,19 @@
 //! Places every element of the settings window and maps points to commands.
 
+use std::borrow::Cow;
+
 use crate::actions::action_registry::ActionSummary;
+use crate::actions::selection_action::ActionPlacement;
 use crate::constants::theme_palette::{ACCENT_PRESETS, GLYPH_APPLICATION, RgbaColor};
 use crate::domain::action_identifier::ActionIdentifier;
 use crate::domain::ai_assistant::AiAssistant;
+use crate::domain::currency::Currency;
 use crate::domain::geometry::{LogicalPoint, LogicalRect};
 use crate::domain::keyboard_shortcut::KeyboardShortcut;
 use crate::domain::web_button::WebButtonTarget;
 use crate::localization::ui_language::LanguagePreference;
 use crate::localization::ui_text::{UiText, insert_version};
+use crate::platform::language_format::currency_name;
 use crate::rendering::form_controls::{choice_area, control_bounds, split_evenly};
 use crate::settings::settings_page::SettingsPage;
 use crate::settings::user_settings::{AccentPreference, ThemePreference, UserSettings};
@@ -38,6 +43,8 @@ const ADD_BUTTON_GAP_DIP: f32 = 12.0;
 const ROW_PADDING_DIP: f32 = 14.0;
 const GRIP_WIDTH_DIP: f32 = 20.0;
 const ACTION_LABEL_INDENT_DIP: f32 = 12.0;
+/// The place of the glyph in front of a label.
+pub const LABEL_GLYPH_WIDTH_DIP: f32 = 26.0;
 const SWATCH_WIDTH_DIP: f32 = 19.0;
 const SWATCH_GROUP_GAP_DIP: f32 = 6.0;
 const ICON_BUTTON_SIZE_DIP: f32 = 26.0;
@@ -58,6 +65,9 @@ pub enum SettingsCommand {
     SelectTheme(ThemePreference),
     SelectAccent(AccentPreference),
     ChooseCustomAccent,
+    ToggleResult(ActionIdentifier),
+    ChooseCurrency,
+    /// Belongs to a row that can be dragged to another place.
     ToggleAction(ActionIdentifier),
     AddWebButton,
     EditWebButton(u32),
@@ -70,6 +80,8 @@ pub enum SettingsCommand {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct SystemState {
     pub starts_with_windows: bool,
+    /// Used for conversions until the user chooses another one.
+    pub regional_currency: Currency,
     pub update: UpdateState,
 }
 
@@ -95,7 +107,7 @@ pub enum ElementVisual {
     Card,
     Label { glyph: Option<char>, text: String },
     /// Smaller text that explains the page or the label above it.
-    Hint(&'static str),
+    Hint(Cow<'static, str>),
     /// Stands in a list that has no rows yet.
     EmptyList(&'static str),
     /// Covers its whole row, so clicking the label works too.
@@ -154,6 +166,9 @@ impl SettingsLayout {
                 builder.add_language_row(settings.language);
                 builder.add_theme_row(settings.theme);
                 builder.add_accent_row(settings.accent);
+            }
+            SettingsPage::Results => {
+                builder.add_results_page(settings, actions, system_state.regional_currency);
             }
             SettingsPage::Buttons => builder.add_buttons_page(settings, actions),
             SettingsPage::Applications => {
@@ -228,6 +243,19 @@ impl SettingsLayout {
     }
 }
 
+/// Such as `Turkish Lira (₺)`.
+fn describe_currency(currency: Currency, text: &UiText) -> String {
+    let name = currency_name(currency, text.locale_name).unwrap_or_default();
+    match currency.symbol() {
+        Some(symbol) => format!("{name} ({symbol})"),
+        None => name,
+    }
+}
+
+fn with_placement(actions: &[ActionSummary], placement: ActionPlacement) -> Vec<&ActionSummary> {
+    actions.iter().filter(|action| action.placement == placement).collect()
+}
+
 struct LayoutBuilder {
     text: &'static UiText,
     elements: Vec<SettingsElement>,
@@ -282,7 +310,7 @@ impl LayoutBuilder {
         let title = ElementVisual::PageTitle(page.title(self.text));
         self.add(line(PAGE_TITLE_Y_DIP, PAGE_TITLE_HEIGHT_DIP), title, None);
         let hint_y = PAGE_TITLE_Y_DIP + PAGE_TITLE_HEIGHT_DIP;
-        let hint = ElementVisual::Hint(page.hint(self.text));
+        let hint = ElementVisual::Hint(page.hint(self.text).into());
         self.add(line(hint_y, PAGE_HINT_HEIGHT_DIP), hint, None);
     }
 
@@ -310,9 +338,41 @@ impl LayoutBuilder {
         self.add_assistant_row(settings.assistant);
     }
 
+    fn add_results_page(
+        &mut self,
+        settings: &UserSettings,
+        actions: &[ActionSummary],
+        regional_currency: Currency,
+    ) {
+        let results = with_placement(actions, ActionPlacement::Result);
+        self.begin_card(results.len(), SETTING_ROW_HEIGHT_DIP);
+        for result in results {
+            let row = self.next_row();
+            let is_on = settings.is_action_enabled(result.identifier);
+            let command = SettingsCommand::ToggleResult(result.identifier);
+            self.add(row, ElementVisual::Toggle { is_on }, Some(command));
+            self.add_label_with_hint(row, Some(result.glyph), &result.label, result.hint);
+        }
+        self.cursor_y_dip += CARD_GAP_DIP;
+        self.add_currency_row(settings.target_currency, regional_currency);
+    }
+
+    fn add_currency_row(&mut self, preference: Option<Currency>, regional_currency: Currency) {
+        let text = self.text;
+        let description = describe_currency(preference.unwrap_or(regional_currency), text);
+        let bounds = self.add_setting_row(text.settings_target_currency, description);
+        let chosen = match preference {
+            Some(currency) => currency.to_string(),
+            None => format!("{} ({regional_currency})", text.settings_theme_system),
+        };
+        let visual = ElementVisual::Dropdown(chosen);
+        self.add(bounds, visual, Some(SettingsCommand::ChooseCurrency));
+    }
+
     fn add_buttons_page(&mut self, settings: &UserSettings, actions: &[ActionSummary]) {
-        self.begin_card(actions.len(), LIST_ROW_HEIGHT_DIP);
-        for action in actions {
+        let buttons = with_placement(actions, ActionPlacement::Button);
+        self.begin_card(buttons.len(), LIST_ROW_HEIGHT_DIP);
+        for action in buttons {
             self.add_action_row(action, settings.is_action_enabled(action.identifier));
             if let ActionIdentifier::WebButton(number) = action.identifier {
                 let is_custom = settings
@@ -387,23 +447,34 @@ impl LayoutBuilder {
     }
 
     /// Adds a card with a label and returns the place of its control.
-    fn add_setting_row(&mut self, label: &str, hint: &'static str) -> LogicalRect {
+    fn add_setting_row(
+        &mut self,
+        label: &str,
+        hint: impl Into<Cow<'static, str>>,
+    ) -> LogicalRect {
         let row = self.next_setting_card();
-        self.add_label_with_hint(row, label, hint);
+        self.add_label_with_hint(row, None, label, hint);
         control_bounds(row, row.right() - ROW_PADDING_DIP)
     }
 
-    fn add_label_with_hint(&mut self, row: LogicalRect, label: &str, hint: &'static str) {
+    fn add_label_with_hint(
+        &mut self,
+        row: LogicalRect,
+        glyph: Option<char>,
+        label: &str,
+        hint: impl Into<Cow<'static, str>>,
+    ) {
         let label_y = row.y + SETTING_LABEL_Y_DIP;
         let label_row = LogicalRect::new(row.x, label_y, row.width, SETTING_LABEL_HEIGHT_DIP);
-        self.add_label(label_row, None, label);
+        self.add_label(label_row, glyph, label);
+        let indent = if glyph.is_some() { LABEL_GLYPH_WIDTH_DIP } else { 0.0 };
         let hint_bounds = LogicalRect::new(
-            row.x + ROW_PADDING_DIP,
+            row.x + ROW_PADDING_DIP + indent,
             label_row.bottom(),
-            row.width - 2.0 * ROW_PADDING_DIP,
+            row.width - 2.0 * ROW_PADDING_DIP - indent,
             SETTING_HINT_HEIGHT_DIP,
         );
-        self.add(hint_bounds, ElementVisual::Hint(hint), None);
+        self.add(hint_bounds, ElementVisual::Hint(hint.into()), None);
     }
 
     fn add_label(&mut self, row: LogicalRect, glyph: Option<char>, text: &str) {
@@ -426,7 +497,7 @@ impl LayoutBuilder {
     ) {
         let row = self.next_setting_card();
         self.add(row, ElementVisual::Toggle { is_on }, Some(command));
-        self.add_label_with_hint(row, label, hint);
+        self.add_label_with_hint(row, None, label, hint);
     }
 
     fn add_action_row(&mut self, action: &ActionSummary, is_on: bool) {
@@ -632,15 +703,23 @@ mod tests {
 
     const NOTHING_NEW: SystemState = SystemState {
         starts_with_windows: false,
+        regional_currency: Currency::EURO,
         update: UpdateState::NoneKnown,
     };
     const COPY_TEXT: ActionIdentifier = ActionIdentifier::BuiltIn("copy_text");
+    const MATH_RESULT: ActionIdentifier = ActionIdentifier::BuiltIn("math_evaluation");
 
     fn summary(identifier: ActionIdentifier) -> ActionSummary {
         ActionSummary {
             identifier,
             label: "Copy".to_string(),
+            hint: "",
             glyph: 'c',
+            placement: if identifier == MATH_RESULT {
+                ActionPlacement::Result
+            } else {
+                ActionPlacement::Button
+            },
         }
     }
 
@@ -668,8 +747,8 @@ mod tests {
         settings.add_web_button(WebButtonTarget::Site(WebSite::YouTube));
         let page = CustomPage::try_new("Orders", "a.com/{text}", ButtonCondition::AnyText);
         settings.add_web_button(WebButtonTarget::Custom(page.expect("a page")));
-        let actions = [COPY_TEXT, ActionIdentifier::WebButton(1), ActionIdentifier::WebButton(2)]
-            .map(summary);
+        let web_buttons = [1, 2].map(ActionIdentifier::WebButton);
+        let actions = [MATH_RESULT, COPY_TEXT, web_buttons[0], web_buttons[1]].map(summary);
         let version = ReleaseVersion::parse("1.2.3").expect("a version");
         let system_state = SystemState {
             update: UpdateState::Available(version),
@@ -690,6 +769,8 @@ mod tests {
             SettingsCommand::SelectAccent(AccentPreference::System),
             SettingsCommand::SelectAccent(AccentPreference::Fixed(ACCENT_PRESETS[0])),
             SettingsCommand::ChooseCustomAccent,
+            SettingsCommand::ToggleResult(MATH_RESULT),
+            SettingsCommand::ChooseCurrency,
             SettingsCommand::ToggleAction(COPY_TEXT),
             SettingsCommand::ToggleAction(ActionIdentifier::WebButton(2)),
             SettingsCommand::RemoveWebButton(1),
@@ -731,7 +812,9 @@ mod tests {
     #[test]
     fn dragging_reaches_every_position_and_stops_at_the_ends() {
         let identifiers = ["first", "second", "third"].map(ActionIdentifier::BuiltIn);
-        let actions = identifiers.map(summary);
+        // Results have a fixed place, so they are not among the buttons.
+        let mut actions = identifiers.map(summary).to_vec();
+        actions.insert(0, summary(MATH_RESULT));
         let layout = SettingsLayout::build(
             SettingsPage::Buttons,
             &UserSettings::default(),

@@ -76,10 +76,14 @@ mod tests {
     use crate::domain::geometry::PhysicalPoint;
     use crate::localization::english::ENGLISH;
 
+    fn environment_for(assistant: AiAssistant) -> ActionEnvironment {
+        ActionEnvironment { assistant, ..ActionEnvironment::with_text(&ENGLISH) }
+    }
+
     fn effect_for(assistant: AiAssistant, selected_text: &str) -> ActionEffect {
         let context = SelectionContext::try_new(selected_text.to_string(), PhysicalPoint::new(0, 0))
             .expect("a selection");
-        AskAssistantAction.execute(&context, &ActionEnvironment::new(&ENGLISH, assistant))
+        AskAssistantAction.execute(&context, &environment_for(assistant))
     }
 
     #[test]
@@ -110,7 +114,7 @@ mod tests {
         let context = SelectionContext::try_new("hello".to_string(), PhysicalPoint::new(0, 0))
             .expect("a selection");
         for assistant in AiAssistant::ALL {
-            let environment = ActionEnvironment::new(&ENGLISH, assistant);
+            let environment = environment_for(assistant);
             let descriptor =
                 AskAssistantAction.evaluate(&context, &environment).expect("a button");
             assert!(descriptor.tooltip.contains(assistant.display_name()));

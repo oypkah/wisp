@@ -76,9 +76,9 @@ impl ActionBarPresenter {
 
         for (slot_index, item) in evaluated_actions.iter().enumerate() {
             let descriptor = &item.descriptor;
-            let measured_label_width = descriptor
-                .display_label
-                .as_deref()
+            let measured_label_width = [&descriptor.display_label, &descriptor.width_sample]
+                .into_iter()
+                .flatten()
                 .map(|label| {
                     measure_single_line_text_width_dip(
                         factories,
@@ -87,7 +87,7 @@ impl ActionBarPresenter {
                         descriptor.use_accent_color,
                     )
                 })
-                .unwrap_or(0.0);
+                .fold(0.0, f32::max);
 
             let button_width_dip = if descriptor.display_label.is_some() {
                 let leading_visual_width = if descriptor.color_swatch.is_some() {

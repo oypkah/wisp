@@ -14,15 +14,15 @@
 
 </div>
 
-Wisp opens a small frosted-glass bar above the text you select with the mouse. Its buttons depend on what you selected: a calculation gets its result, a color gets a preview, a link can be opened. You can add buttons of your own too. It is inspired by [PopClip](https://www.popclip.app/) on macOS.
+Wisp opens a small frosted-glass bar above the text you select with the mouse. It shows what it can find out about the text, such as the result of a calculation or an amount in your currency, and buttons for everything else. You can add buttons of your own too. It is inspired by [PopClip](https://www.popclip.app/) on macOS.
 
 - **Light.** One file of less than a megabyte that uses no CPU while you are not using it.
-- **Private.** No account and no telemetry. Wisp itself goes online only to look for a new version, and you can turn that off.
+- **Private.** No account and no telemetry. Wisp itself goes online only to look for a new version and for exchange rates, and you can turn both off.
 - **Out of the way.** The bar never takes the focus from your text and closes as soon as you click elsewhere.
 
 ## Contents
 
-[What it does](#what-it-does) · [Text you cannot select](#text-you-cannot-select) · [Your own buttons](#your-own-buttons) · [Make it yours](#make-it-yours) · [Install](#install) · [What goes online](#what-goes-online) · [Questions](#questions) · [Contributing](#contributing) · [License](#license)
+[What it does](#what-it-does) · [Instant results](#instant-results) · [Text you cannot select](#text-you-cannot-select) · [Your own buttons](#your-own-buttons) · [Make it yours](#make-it-yours) · [Install](#install) · [What goes online](#what-goes-online) · [Questions](#questions) · [Contributing](#contributing) · [License](#license)
 
 ## What it does
 
@@ -39,9 +39,24 @@ If the text cannot be edited, the result is copied instead. There are buttons fo
 | Cut, Paste | When the text can be edited |
 | Translate with Google | For text with letters. It translates into the language of Wisp |
 | Ask ChatGPT, Gemini, or Claude | For any text. You choose one of them in the settings |
-| Open link | For web addresses |
-| Open map | For coordinates such as `41.0082, 28.9784` or `41°00'29.5"N 28°58'42.2"E` |
-| Show in File Explorer | For file and folder paths |
+
+## Instant results
+
+Some text has an answer. Wisp shows it at the left end of the bar, and one click puts it in place of the text or copies it.
+
+| Select | And the bar shows |
+| --- | --- |
+| `129 * 3` or `1,250 + 20%` | The result |
+| Numbers on separate lines | Their sum |
+| `5 mi`, `72 °F`, or `5'11"` | The same in the units of your region |
+| `$50` or `50 dollars` | The amount in your currency, with the daily rates of the European Central Bank |
+| `March 15, 2027` | The weekday, and how many days away it is |
+| `3 PM ET` or `15:00 UTC+3` | Your local time |
+| `#FFD166` or `rgb(255, 209, 102)` | A preview, and the code in the other notation |
+| An IBAN | Whether it has a typing mistake |
+| A web address, an e-mail address, coordinates, or a file path | A button that opens it, writes an e-mail, shows it on a map, or finds it in File Explorer |
+
+Wisp follows the region set in Windows, so in Germany `1.250` is a thousand and `5 km` stays as it is.
 
 ## Text you cannot select
 
@@ -69,6 +84,7 @@ https://crm.example.com/customers?number={text}
 Click the gear at the right end of the bar, or the Wisp icon next to the clock.
 
 - **Buttons.** Turn them on or off, drag them into the order you like, and [add your own](#your-own-buttons).
+- **Results.** Turn off the ones you do not need, and choose the currency for conversions.
 - **AI assistant.** ChatGPT, Gemini, or Claude.
 - **Theme.** Light, dark, or the same as Windows.
 - **Accent color.** The one in Windows, one of the suggested colors, or your own.
@@ -108,6 +124,8 @@ The result is `target\release\wisp.exe`.
 ## What goes online
 
 Wisp looks for a new version on GitHub when it starts, and at most once a day when you open its menu or settings. Like every website, GitHub sees your IP address. Wisp sends nothing about you or your text, and you can turn this off with "Check for updates" in the settings. A new version is downloaded only when you click **Update**.
+
+When you select an amount in another currency, Wisp downloads the [daily rates](https://www.ecb.europa.eu/stats/eurofxref/eurofxref-daily.xml) of the European Central Bank, at most once a day. It gets the same list for everyone and converts on your computer, so the amount never leaves it. Turn off "Currency conversion" in the settings, and nothing is downloaded.
 
 These buttons open your browser, and only when you click them:
 

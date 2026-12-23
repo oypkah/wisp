@@ -2,11 +2,17 @@
 
 use std::borrow::Cow;
 
-use crate::constants::theme_palette::RgbaColor;
+use crate::constants::theme_palette::{GLYPH_COLOR, RgbaColor};
 use crate::domain::action_identifier::ActionIdentifier;
 use crate::domain::ai_assistant::AiAssistant;
+use crate::domain::calendar_date::CalendarDate;
+use crate::domain::currency::Currency;
+use crate::domain::regional_format::RegionalFormat;
 use crate::domain::selection_context::{SelectionContext, SelectionEditability};
+use crate::exchange_rates::exchange_rate_provider::RateAvailability;
 use crate::localization::ui_text::UiText;
+
+const NO_HINT: &str = "";
 
 /// Visual representation of an action item rendered inside the frosted-glass pill.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -18,6 +24,11 @@ pub struct ActionDescriptor {
     pub color_swatch: Option<RgbaColor>,
     pub use_accent_color: bool,
     pub show_trailing_separator: bool,
+    /// Keeps the label at least as wide as this text, so that the buttons after it
+    /// stay in place when the label changes.
+    pub width_sample: Option<String>,
+    /// The label is a placeholder until the exchange rates are downloaded.
+    pub needs_exchange_rates: bool,
 }
 
 impl ActionDescriptor {
@@ -34,6 +45,8 @@ impl ActionDescriptor {
             color_swatch: None,
             use_accent_color: false,
             show_trailing_separator: false,
+            width_sample: None,
+            needs_exchange_rates: false,
         }
     }
 
@@ -57,32 +70,45 @@ impl ActionDescriptor {
         display_label: String,
     ) -> Self {
         Self {
-            action_identifier,
-            tooltip: tooltip.into(),
             icon_glyph: None,
             display_label: Some(display_label),
             color_swatch: Some(swatch_color),
-            use_accent_color: false,
-            show_trailing_separator: false,
+            ..Self::icon_only(action_identifier, tooltip, GLYPH_COLOR)
         }
     }
 }
 
 /// What actions depend on besides the selection.
-#[derive(Clone, Copy)]
 pub struct ActionEnvironment {
     pub text: &'static UiText,
     pub assistant: AiAssistant,
+    pub region: RegionalFormat,
+    pub today: CalendarDate,
+    /// Amounts of money are converted into this one.
+    pub target_currency: Currency,
+    pub exchange_rates: RateAvailability,
 }
 
 impl ActionEnvironment {
-    pub const fn new(text: &'static UiText, assistant: AiAssistant) -> Self {
-        Self { text, assistant }
-    }
-
     #[cfg(test)]
     pub fn with_text(text: &'static UiText) -> Self {
-        Self::new(text, AiAssistant::default())
+        Self {
+            text,
+            assistant: AiAssistant::default(),
+            region: RegionalFormat::default(),
+            today: CalendarDate::from_days(0),
+            target_currency: Currency::EURO,
+            exchange_rates: RateAvailability::default(),
+        }
+    }
+
+    /// Tells what `ActionEffect::replace_or_copy` will do.
+    pub fn result_tooltip(&self, context: &SelectionContext) -> &'static str {
+        if context.can_be_edited() {
+            self.text.tooltip_result_replace
+        } else {
+            self.text.tooltip_result_copy
+        }
     }
 }
 
@@ -117,6 +143,18 @@ impl ActionEffect {
     }
 }
 
+/// Where a button stands on the bar, from left to right.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub enum ActionPlacement {
+    /// Something Wisp has found out about the selection. It always comes first, and
+    /// only one is shown.
+    Result,
+    /// A tool for any text, in the order chosen by the user.
+    Button,
+    /// Ends every bar and cannot be turned off, so the settings do not list it.
+    End,
+}
+
 /// Contract implemented by every contextual text action (Open/Closed Principle).
 pub trait SelectionAction: Send + Sync {
     fn identifier(&self) -> ActionIdentifier;
@@ -125,16 +163,13 @@ pub trait SelectionAction: Send + Sync {
     fn settings_label(&self, text: &UiText) -> &str;
     fn settings_glyph(&self) -> char;
 
-    /// Returns `true` if this action represents a context-specific smart match
-    /// (e.g., Math result, Color preview, Open URL) rather than a universal tool.
-    fn is_contextual_highlight(&self) -> bool {
-        false
+    /// Explains a result in the settings, where buttons have no explanation.
+    fn settings_hint(&self, _text: &UiText) -> &'static str {
+        NO_HINT
     }
 
-    /// Permanent actions end every bar and cannot be turned off, so the settings
-    /// window does not list them.
-    fn is_permanent(&self) -> bool {
-        false
+    fn placement(&self) -> ActionPlacement {
+        ActionPlacement::Button
     }
 
     /// Inspects `context` and returns a visual descriptor if this action applies.

@@ -3,11 +3,11 @@
 use std::cell::{Ref, RefCell};
 use std::fs;
 use std::io::ErrorKind;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 
+use crate::platform::user_data::{user_data_file, write_atomically};
 use crate::settings::user_settings::UserSettings;
 
-const SETTINGS_FOLDER_NAME: &str = "Wisp";
 const SETTINGS_FILE_NAME: &str = "settings.ini";
 
 pub struct SettingsStore {
@@ -18,12 +18,7 @@ pub struct SettingsStore {
 
 impl SettingsStore {
     pub fn load_for_current_user() -> Self {
-        let file_path = std::env::var_os("APPDATA").map(|roaming_folder| {
-            Path::new(&roaming_folder)
-                .join(SETTINGS_FOLDER_NAME)
-                .join(SETTINGS_FILE_NAME)
-        });
-        Self::load(file_path)
+        Self::load(user_data_file(SETTINGS_FILE_NAME))
     }
 
     fn load(file_path: Option<PathBuf>) -> Self {
@@ -68,16 +63,6 @@ impl SettingsStore {
             None => Ok(false),
         }
     }
-}
-
-/// Replaces the file in one step, so a crash cannot leave it half written.
-fn write_atomically(file_path: &Path, contents: &str) -> std::io::Result<()> {
-    if let Some(folder) = file_path.parent() {
-        fs::create_dir_all(folder)?;
-    }
-    let temporary_path = file_path.with_extension("tmp");
-    fs::write(&temporary_path, contents)?;
-    fs::rename(&temporary_path, file_path)
 }
 
 #[cfg(test)]

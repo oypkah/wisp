@@ -3,12 +3,15 @@
 
 use windows::core::PCWSTR;
 
+use crate::domain::measurement::Unit;
 use crate::update::release::ReleaseVersion;
 
 /// Stands for the current shortcut in a translation.
 pub const SHORTCUT_PLACEHOLDER: &str = "{shortcut}";
 /// Stands for the number of a new version in a translation.
 pub const VERSION_PLACEHOLDER: &str = "{version}";
+/// Stands for a month and a day in a translation.
+pub const DATE_PLACEHOLDER: &str = "{date}";
 
 pub fn insert_version(translation: &str, version: ReleaseVersion) -> String {
     translation.replace(VERSION_PLACEHOLDER, &version.to_string())
@@ -23,6 +26,12 @@ pub struct UiText {
     pub language_name: &'static str,
     /// The Amazon store most people who read this language use.
     pub amazon_domain: &'static str,
+    /// Lower-case names of units that are converted. The symbols and the English
+    /// names are recognized in every language.
+    pub unit_names: &'static [(&'static str, Unit)],
+    /// Lower-case names of currencies with their code or symbol. A `$` can also
+    /// mean the user's own dollar.
+    pub currency_names: &'static [(&'static str, &'static str)],
     /// What the user types where the selected text belongs in an address.
     pub selection_placeholder: &'static str,
     pub tray_tooltip_active: &'static str,
@@ -51,28 +60,46 @@ pub struct UiText {
     pub tooltip_open_link: &'static str,
     pub tooltip_open_map: &'static str,
     pub tooltip_reveal_path: &'static str,
+    pub tooltip_write_email: &'static str,
     pub tooltip_copy_color: &'static str,
-    pub tooltip_math_replace: &'static str,
-    pub tooltip_math_copy: &'static str,
+    pub tooltip_result_replace: &'static str,
+    pub tooltip_result_copy: &'static str,
+    /// Contains `DATE_PLACEHOLDER`.
+    pub tooltip_rate_date: &'static str,
+    pub tooltip_iban_copy: &'static str,
+    pub tooltip_iban_invalid: &'static str,
     pub label_open_link: &'static str,
     pub label_open_map: &'static str,
     pub label_reveal_path: &'static str,
+    pub label_write_email: &'static str,
+    /// Stands in front of a colon and the result.
+    pub label_sum: &'static str,
+    pub label_iban_valid: &'static str,
+    pub label_iban_invalid: &'static str,
+    /// Shown instead of an amount.
+    pub label_rates_unavailable: &'static str,
     /// Names a button on the bar and in the settings.
     pub label_track_parcel: &'static str,
     pub settings_label_math: &'static str,
     pub settings_label_color: &'static str,
     pub settings_label_open: &'static str,
+    pub settings_label_units: &'static str,
+    pub settings_label_currency: &'static str,
+    pub settings_label_dates: &'static str,
+    pub settings_label_bank_account: &'static str,
     /// The button for whichever assistant is chosen.
     pub settings_label_ask_assistant: &'static str,
     pub settings_window_title: &'static str,
     /// The titles of the pages are also the entries of the list next to them.
     pub settings_page_general: &'static str,
     pub settings_page_appearance: &'static str,
+    pub settings_page_results: &'static str,
     pub settings_page_buttons: &'static str,
     pub settings_page_applications: &'static str,
     /// One line of explanation below the title of a page or the label of a setting.
     pub settings_hint_general: &'static str,
     pub settings_hint_appearance: &'static str,
+    pub settings_hint_results: &'static str,
     pub settings_hint_buttons: &'static str,
     pub settings_hint_applications: &'static str,
     pub settings_hint_start_with_windows: &'static str,
@@ -82,6 +109,14 @@ pub struct UiText {
     pub settings_hint_language: &'static str,
     pub settings_hint_theme: &'static str,
     pub settings_hint_accent: &'static str,
+    /// Examples of text that has a result.
+    pub settings_hint_math: &'static str,
+    pub settings_hint_units: &'static str,
+    pub settings_hint_currency: &'static str,
+    pub settings_hint_dates: &'static str,
+    pub settings_hint_color: &'static str,
+    pub settings_hint_open: &'static str,
+    pub settings_hint_bank_account: &'static str,
     pub settings_start_with_windows: &'static str,
     pub settings_check_for_updates: &'static str,
     /// Contains `VERSION_PLACEHOLDER`.
@@ -101,6 +136,8 @@ pub struct UiText {
     pub settings_theme_light: &'static str,
     pub settings_theme_dark: &'static str,
     pub settings_accent: &'static str,
+    /// The name of the currency stands below it.
+    pub settings_target_currency: &'static str,
     pub settings_language: &'static str,
     pub settings_language_system: &'static str,
     pub settings_no_excluded_applications: &'static str,
@@ -139,6 +176,7 @@ pub struct UiText {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::domain::currency::Currency;
     use crate::localization::ui_language::UiLanguage;
 
     #[test]
@@ -147,6 +185,21 @@ mod tests {
             let text = language.text();
             let hint = text.button_address_hint;
             assert!(hint.contains(text.selection_placeholder), "{language:?}: {hint}");
+        }
+    }
+
+    #[test]
+    fn every_name_of_a_unit_or_currency_can_be_found() {
+        for language in UiLanguage::ALL {
+            let text = language.text();
+            assert!(text.tooltip_rate_date.contains(DATE_PLACEHOLDER), "{language:?}");
+            for (name, _) in text.unit_names {
+                assert_eq!(*name, name.to_lowercase(), "{language:?}");
+            }
+            for (name, mark) in text.currency_names {
+                assert_eq!(*name, name.to_lowercase(), "{language:?}");
+                assert!(*mark == "$" || Currency::from_code(mark).is_some(), "{name}: {mark}");
+            }
         }
     }
 

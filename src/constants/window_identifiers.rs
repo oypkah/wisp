@@ -45,6 +45,8 @@ pub const WM_APP_SCREEN_TEXT_PRACTICE_SUCCEEDED: u32 = WM_APP + 9;
 pub const WM_APP_UPDATE_PROGRESS: u32 = WM_APP + 10;
 /// Posted to the settings window when what it shows about updates has changed.
 pub const WM_APP_UPDATE_STATE_CHANGED: u32 = WM_APP + 11;
+/// Posted when the download of the exchange rates has ended.
+pub const WM_APP_EXCHANGE_RATES_READY: u32 = WM_APP + 12;
 
 pub const TRAY_ICON_IDENTIFIER: u32 = 1;
 pub const SCREEN_TEXT_SHORTCUT_IDENTIFIER: i32 = 1;
