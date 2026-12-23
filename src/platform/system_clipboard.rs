@@ -8,7 +8,8 @@ use std::time::Duration;
 use windows::Win32::Foundation::{GlobalFree, HANDLE, HGLOBAL, HWND};
 use windows::Win32::System::DataExchange::{
     CloseClipboard, EmptyClipboard, EnumClipboardFormats, GetClipboardData,
-    GetClipboardFormatNameW, GetClipboardSequenceNumber, OpenClipboard, SetClipboardData,
+    GetClipboardFormatNameW, GetClipboardSequenceNumber, IsClipboardFormatAvailable, OpenClipboard,
+    RegisterClipboardFormatW, SetClipboardData,
 };
 use windows::Win32::System::Memory::{
     GMEM_MOVEABLE, GlobalAlloc, GlobalLock, GlobalSize, GlobalUnlock,
@@ -28,7 +29,9 @@ use crate::constants::layout_metrics::{
     CLIPBOARD_OPEN_MAX_ATTEMPTS, CLIPBOARD_OPEN_RETRY_INTERVAL_MS, CLIPBOARD_RESTORE_MAX_ATTEMPTS,
     INPUT_MODIFIER_SETTLE_DELAY_MS, MAXIMUM_CLIPBOARD_SNAPSHOT_BYTES,
 };
-use crate::constants::window_identifiers::CHROMIUM_WINDOW_CLASS;
+use crate::constants::window_identifiers::{
+    CHROMIUM_WINDOW_CLASS, LINE_COPIED_WITHOUT_SELECTION_FORMAT,
+};
 
 const VIRTUAL_KEY_C: VIRTUAL_KEY = VIRTUAL_KEY(0x43);
 const VIRTUAL_KEY_V: VIRTUAL_KEY = VIRTUAL_KEY(0x56);
@@ -124,6 +127,14 @@ impl Drop for ScopedGlobalLock {
 
 pub fn current_clipboard_sequence_number() -> u32 {
     unsafe { GetClipboardSequenceNumber() }
+}
+
+/// Whether the application has copied a line although nothing is selected.
+pub fn is_line_copied_without_selection() -> bool {
+    unsafe {
+        let format = RegisterClipboardFormatW(LINE_COPIED_WITHOUT_SELECTION_FORMAT);
+        IsClipboardFormatAvailable(format).is_ok()
+    }
 }
 
 pub fn read_clipboard_unicode_text() -> Option<String> {

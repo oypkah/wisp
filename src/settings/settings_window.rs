@@ -29,10 +29,12 @@ use windows::core::{HSTRING, PCWSTR, PWSTR, Result};
 
 use crate::actions::action_registry::ActionRegistry;
 use crate::constants::theme_palette::{
-    GLYPH_ADD, GLYPH_CHEVRON_DOWN, GLYPH_EDIT, GLYPH_REMOVE, RgbaColor, ThemeColors,
+    GLYPH_ADD, GLYPH_CHEVRON_DOWN, GLYPH_EDIT, GLYPH_OPEN_EXTERNAL, GLYPH_REMOVE, RgbaColor,
+    ThemeColors,
 };
 use crate::constants::window_identifiers::{
-    SETTINGS_WINDOW_CLASS_NAME, WM_APP_LANGUAGE_CHANGED, WM_APP_UPDATE_STATE_CHANGED,
+    SETTINGS_WINDOW_CLASS_NAME, WM_APP_KEYBOARD_SELECTION_MODE_CHANGED, WM_APP_LANGUAGE_CHANGED,
+    WM_APP_UPDATE_STATE_CHANGED,
 };
 use crate::domain::action_identifier::ActionIdentifier;
 use crate::domain::currency::Currency;
@@ -44,7 +46,7 @@ use crate::localization::ui_text::UiText;
 use crate::platform::application_catalog::list_running_applications;
 use crate::platform::application_icon::load_application_icon;
 use crate::platform::display_environment::query_monitor_at_point;
-use crate::platform::global_shortcut::{GlobalShortcut, pressed_keys};
+use crate::platform::global_shortcuts::{GlobalShortcuts, pressed_keys};
 use crate::platform::language_format::currency_name;
 use crate::platform::mouse_cursor::{MouseCursor, show_mouse_cursor};
 use crate::platform::native_window::{
@@ -58,6 +60,7 @@ use crate::platform::system_theme::{
 use crate::platform::user_locale::{
     resolve_ui_language, resolve_ui_text, user_regional_format,
 };
+use crate::rendering::application_logo::draw_application_logo;
 use crate::rendering::direct2d_canvas::{Direct2dCanvas, TextAlignment};
 use crate::rendering::form_controls::{
     CONTROL_CORNER_RADIUS_DIP, draw_control_box, draw_segment,
@@ -127,9 +130,9 @@ pub struct SettingsWindowServices {
     pub factories: DrawingFactories,
     pub store: Rc<SettingsStore>,
     pub action_registry: Rc<ActionRegistry>,
-    pub global_shortcut: Rc<GlobalShortcut>,
+    pub global_shortcuts: Rc<GlobalShortcuts>,
     pub updater: Rc<Updater>,
-    /// Told when the interface language changes.
+    /// Told when a change affects more than this window.
     pub notified_window: HWND,
 }
 
@@ -419,7 +422,8 @@ impl SettingsWindow {
         }
         let command = self.command_at(self.element_index_at(lparam));
         self.pressed_command = command;
-        if command != Some(SettingsCommand::RecordShortcut) {
+        let recorded_purpose = self.shortcut_field_state.recorded_purpose();
+        if command != recorded_purpose.map(SettingsCommand::RecordShortcut) {
             self.stop_recording_shortcut();
         }
         if let Some(SettingsCommand::ToggleAction(identifier)) = command {
@@ -504,12 +508,17 @@ impl SettingsWindow {
                 }
             }
             SettingsCommand::ToggleStartup => set_starts_with_windows(!starts_with_windows()),
-            SettingsCommand::RecordShortcut => {
-                if self.shortcut_field_state.is_recording() {
-                    self.stop_recording_shortcut();
-                } else {
-                    self.services.global_shortcut.record(self.window);
-                    self.shortcut_field_state = ShortcutFieldState::Waiting;
+            SettingsCommand::SelectKeyboardSelection(mode) => {
+                self.stop_recording_shortcut();
+                self.services.store.update(|settings| settings.keyboard_selection = mode);
+                self.notify_application(WM_APP_KEYBOARD_SELECTION_MODE_CHANGED);
+            }
+            SettingsCommand::RecordShortcut(purpose) => {
+                let recorded_purpose = self.shortcut_field_state.recorded_purpose();
+                self.stop_recording_shortcut();
+                if recorded_purpose != Some(purpose) {
+                    self.services.global_shortcuts.record(self.window);
+                    self.shortcut_field_state = ShortcutFieldState::Waiting(purpose);
                 }
             }
             SettingsCommand::ChooseLanguage => {
@@ -517,14 +526,7 @@ impl SettingsWindow {
                     self.services.store.update(|settings| settings.language = language);
                     self.apply_window_title();
                     self.services.factories.set_text_locale(self.ui_text().locale_name);
-                    unsafe {
-                        let _ = PostMessageW(
-                            Some(self.services.notified_window),
-                            WM_APP_LANGUAGE_CHANGED,
-                            WPARAM(0),
-                            LPARAM(0),
-                        );
-                    }
+                    self.notify_application(WM_APP_LANGUAGE_CHANGED);
                 }
             }
             SettingsCommand::SelectAssistant(assistant) => {
@@ -575,15 +577,27 @@ impl SettingsWindow {
                     self.services.store.update(|settings| settings.exclude_application(&name));
                 }
             }
+            SettingsCommand::OpenAboutLink(link) => link.open(),
         }
         self.rebuild_layout();
     }
 
-    /// Goes back to the shortcut in the settings.
+    fn notify_application(&self, message_id: u32) {
+        let notified_window = Some(self.services.notified_window);
+        unsafe {
+            let _ = PostMessageW(notified_window, message_id, WPARAM(0), LPARAM(0));
+        }
+    }
+
+    fn register_shortcuts(&self) {
+        let shortcuts = self.services.store.current().active_shortcuts();
+        self.services.global_shortcuts.register(shortcuts);
+    }
+
+    /// Goes back to the shortcuts in the settings.
     fn stop_recording_shortcut(&mut self) {
-        if self.shortcut_field_state.is_recording() {
-            let shortcut = self.services.store.current().screen_text_shortcut;
-            self.services.global_shortcut.register(shortcut);
+        if self.shortcut_field_state.recorded_purpose().is_some() {
+            self.register_shortcuts();
             self.shortcut_field_state = ShortcutFieldState::Idle;
             self.rebuild_layout();
         }
@@ -594,13 +608,19 @@ impl SettingsWindow {
             self.stop_recording_shortcut();
             return;
         }
-        self.shortcut_field_state = match KeyboardShortcut::try_new(modifiers, virtual_key) {
-            Some(shortcut) => {
-                self.services.global_shortcut.register(shortcut);
-                self.services.store.update(|settings| settings.screen_text_shortcut = shortcut);
-                ShortcutFieldState::Idle
-            }
-            None => ShortcutFieldState::Rejected,
+        let Some(purpose) = self.shortcut_field_state.recorded_purpose() else {
+            return;
+        };
+        let shortcut = KeyboardShortcut::try_new(modifiers, virtual_key).filter(|&shortcut| {
+            let active_shortcuts = self.services.store.current().active_shortcuts();
+            !active_shortcuts.iter().any(|&(other, taken)| other != purpose && taken == shortcut)
+        });
+        self.shortcut_field_state = if let Some(shortcut) = shortcut {
+            self.services.store.update(|settings| settings.shortcuts.set(purpose, shortcut));
+            self.register_shortcuts();
+            ShortcutFieldState::Idle
+        } else {
+            ShortcutFieldState::Rejected(purpose)
         };
         self.rebuild_layout();
     }
@@ -856,7 +876,7 @@ impl SettingsWindow {
                 let steps = wheel_delta / WHEEL_DELTA as f32;
                 self.scroll_to(self.scroll_offset_dip - steps * WHEEL_STEP_DIP);
             }
-            WM_HOTKEY if self.shortcut_field_state.is_recording() => {
+            WM_HOTKEY if self.shortcut_field_state.recorded_purpose().is_some() => {
                 let (modifiers, virtual_key) = pressed_keys(lparam);
                 self.on_shortcut_pressed(modifiers, virtual_key);
             }
@@ -1020,6 +1040,19 @@ fn draw_element(
             }
             draw_toggle(canvas, bounds, *is_on, colors);
         }
+        ElementVisual::LinkRow => {
+            if is_hovered {
+                let color = colors.hover_background;
+                canvas.fill_rounded_rectangle(bounds, CARD_CORNER_RADIUS_DIP, color);
+            }
+            canvas.draw_centered_icon(
+                GLYPH_OPEN_EXTERNAL,
+                link_glyph_bounds(bounds),
+                ROW_ICON_FONT_SIZE_DIP,
+                colors.secondary_text,
+            );
+        }
+        ElementVisual::Logo => draw_application_logo(canvas, bounds),
         ElementVisual::ChoiceBox => draw_control_box(canvas, bounds, false, colors),
         ElementVisual::DragGrip => draw_drag_grip(canvas, bounds, colors.secondary_text),
         ElementVisual::Segment { text, is_selected } => draw_segment(
@@ -1168,6 +1201,15 @@ fn centered_square(bounds: LogicalRect, size: f32) -> LogicalRect {
     )
 }
 
+fn link_glyph_bounds(row: LogicalRect) -> LogicalRect {
+    LogicalRect::new(
+        row.right() - ROW_PADDING_DIP - GLYPH_FONT_SIZE_DIP,
+        row.y,
+        GLYPH_FONT_SIZE_DIP,
+        row.height,
+    )
+}
+
 fn toggle_track_bounds(row: LogicalRect) -> LogicalRect {
     LogicalRect::new(
         row.right() - ROW_PADDING_DIP - TOGGLE_WIDTH_DIP,
@@ -1306,6 +1348,8 @@ unsafe extern "system" fn settings_window_procedure(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::domain::keyboard_selection::KeyboardSelectionMode;
+    use crate::domain::keyboard_shortcut::ShortcutPurpose;
     use crate::rendering::direct2d_canvas::measure_single_line_text_width_dip;
     use crate::settings::user_settings::UserSettings;
     use crate::update::release::ReleaseVersion;
@@ -1324,6 +1368,7 @@ mod tests {
             .filter(|other| other.bounds.y < area.bottom() && other.bounds.bottom() > area.y)
             .map(|other| match other.visual {
                 ElementVisual::Toggle { .. } => toggle_track_bounds(other.bounds).x,
+                ElementVisual::LinkRow => link_glyph_bounds(other.bounds).x,
                 _ => other.bounds.x,
             })
             .fold(area.right(), f32::min)
@@ -1344,11 +1389,24 @@ mod tests {
                 settings.add_web_button(WebButtonTarget::Site(site));
             }
             let actions = registry.action_summaries(text, settings.web_buttons(), &[]);
-            for (state, update) in [
-                (ShortcutFieldState::Idle, UpdateState::NoneKnown),
-                (ShortcutFieldState::Waiting, UpdateState::Available(long_version)),
-                (ShortcutFieldState::Rejected, UpdateState::Downloading),
+            for (state, update, mode) in [
+                (
+                    ShortcutFieldState::Idle,
+                    UpdateState::NoneKnown,
+                    KeyboardSelectionMode::Shortcut,
+                ),
+                (
+                    ShortcutFieldState::Waiting(ShortcutPurpose::ReadScreenText),
+                    UpdateState::Available(long_version),
+                    KeyboardSelectionMode::Automatic,
+                ),
+                (
+                    ShortcutFieldState::Rejected(ShortcutPurpose::OpenForSelection),
+                    UpdateState::Downloading,
+                    KeyboardSelectionMode::Automatic,
+                ),
             ] {
+                settings.keyboard_selection = mode;
                 let system_state = SystemState {
                     starts_with_windows: false,
                     regional_currency: Currency::EURO,

@@ -9,6 +9,7 @@ pub mod color_contrast;
 pub mod coordinates;
 pub mod currency;
 pub mod geometry;
+pub mod keyboard_selection;
 pub mod keyboard_shortcut;
 pub mod measurement;
 pub mod regional_format;

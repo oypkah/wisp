@@ -96,12 +96,14 @@ pub struct UiText {
     pub settings_page_results: &'static str,
     pub settings_page_buttons: &'static str,
     pub settings_page_applications: &'static str,
+    pub settings_page_about: &'static str,
     /// One line of explanation below the title of a page or the label of a setting.
     pub settings_hint_general: &'static str,
     pub settings_hint_appearance: &'static str,
     pub settings_hint_results: &'static str,
     pub settings_hint_buttons: &'static str,
     pub settings_hint_applications: &'static str,
+    pub settings_hint_about: &'static str,
     pub settings_hint_start_with_windows: &'static str,
     pub settings_hint_check_for_updates: &'static str,
     pub settings_hint_read_screen_text: &'static str,
@@ -127,8 +129,31 @@ pub struct UiText {
     pub settings_update_downloading: &'static str,
     /// Shown while the settings wait for the keys of a new shortcut.
     pub settings_shortcut_prompt: &'static str,
-    /// The keys would get in the way of typing.
+    /// The keys would get in the way of typing or belong to the other shortcut.
     pub settings_shortcut_rejected: &'static str,
+    /// Asks when the bar opens for text that is selected with the keyboard.
+    pub settings_keyboard_selection: &'static str,
+    pub settings_hint_keyboard_selection: &'static str,
+    /// Replaces the hint while a keyboard hook is needed.
+    pub settings_hint_keyboard_listening: &'static str,
+    pub settings_keyboard_selection_off: &'static str,
+    pub settings_keyboard_selection_shortcut: &'static str,
+    pub settings_keyboard_selection_automatic: &'static str,
+    /// Names the shortcut that opens the bar.
+    pub settings_selection_shortcut: &'static str,
+    pub settings_hint_selection_shortcut: &'static str,
+    /// One sentence below the name of Wisp.
+    pub about_description: &'static str,
+    pub about_release_notes: &'static str,
+    pub about_hint_release_notes: &'static str,
+    pub about_source_code: &'static str,
+    pub about_report_problem: &'static str,
+    pub about_hint_report_problem: &'static str,
+    pub about_privacy: &'static str,
+    pub about_hint_privacy: &'static str,
+    pub about_license: &'static str,
+    pub about_hint_license: &'static str,
+    pub about_settings_folder: &'static str,
     /// Names the choice between the AI chats, also in the welcome window.
     pub settings_assistant: &'static str,
     pub settings_theme: &'static str,

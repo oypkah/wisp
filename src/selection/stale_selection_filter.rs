@@ -38,12 +38,17 @@ impl StaleSelectionFilter {
             return true;
         }
 
-        // Without an area, a later gesture could not be told apart from this one.
-        self.last_selection = (!visible_areas.is_empty()).then(|| KnownSelection {
+        self.remember(window_handle, captured);
+        false
+    }
+
+    /// Without an area, a later gesture could not be told apart from this one.
+    pub fn remember(&mut self, window_handle: isize, captured: &CapturedSelection) {
+        let has_area = captured.visible_areas.as_ref().is_some_and(|areas| !areas.is_empty());
+        self.last_selection = has_area.then(|| KnownSelection {
             window_handle,
             text: captured.text.clone(),
         });
-        false
     }
 }
 
@@ -75,6 +80,14 @@ mod tests {
         assert!(!filter.is_stale(WINDOW, &visible("word"), ON_THE_TEXT));
         assert!(filter.is_stale(WINDOW, &visible("word"), ON_THE_TITLE_BAR));
         assert!(filter.is_stale(WINDOW, &visible("word"), ON_THE_TITLE_BAR));
+    }
+
+    #[test]
+    fn moving_the_window_does_not_repeat_a_selection_made_with_the_keyboard() {
+        let mut filter = StaleSelectionFilter::default();
+        filter.remember(WINDOW, &visible("word"));
+        assert!(filter.is_stale(WINDOW, &visible("word"), ON_THE_TITLE_BAR));
+        assert!(!filter.is_stale(WINDOW, &visible("word"), ON_THE_TEXT));
     }
 
     #[test]

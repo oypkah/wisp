@@ -1,9 +1,9 @@
-//! The shortcut that reads text from the screen, in every application.
+//! The shortcuts of Wisp, which work in every application.
 //!
 //! Windows gives a shortcut to a single application. When another one already
 //! holds it, a keyboard hook takes the keys before they get there. The hook only
 //! exists in that case and while the settings record a new shortcut. It compares
-//! each key with the shortcut and never keeps what is typed.
+//! each key with the shortcuts and never keeps what is typed.
 
 use std::cell::RefCell;
 use std::sync::RwLock;
@@ -11,9 +11,9 @@ use std::sync::atomic::{AtomicU32, Ordering};
 
 use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, WPARAM};
 use windows::Win32::UI::Input::KeyboardAndMouse::{
-    GetAsyncKeyState, HOT_KEY_MODIFIERS, INPUT, INPUT_0, INPUT_KEYBOARD, KEYBDINPUT,
+    HOT_KEY_MODIFIERS, INPUT, INPUT_0, INPUT_KEYBOARD, KEYBDINPUT,
     KEYEVENTF_KEYUP, MOD_ALT, MOD_CONTROL, MOD_NOREPEAT, MOD_SHIFT, MOD_WIN, RegisterHotKey,
-    SendInput, UnregisterHotKey, VIRTUAL_KEY, VK_CONTROL, VK_ESCAPE, VK_LWIN, VK_MENU, VK_RWIN, VK_SHIFT,
+    SendInput, UnregisterHotKey, VIRTUAL_KEY, VK_ESCAPE,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
     CallNextHookEx, KBDLLHOOKSTRUCT, PostMessageW, WH_KEYBOARD_LL, WM_HOTKEY, WM_KEYDOWN,
@@ -21,31 +21,38 @@ use windows::Win32::UI::WindowsAndMessaging::{
 };
 
 use crate::constants::screen_text_constants::UNASSIGNED_VIRTUAL_KEY;
-use crate::constants::window_identifiers::SCREEN_TEXT_SHORTCUT_IDENTIFIER;
-use crate::domain::keyboard_shortcut::{KeyboardShortcut, ShortcutModifiers};
+use crate::constants::window_identifiers::{
+    SCREEN_TEXT_SHORTCUT_IDENTIFIER, SELECTION_SHORTCUT_IDENTIFIER,
+};
+use crate::domain::keyboard_shortcut::{KeyboardShortcut, ShortcutModifiers, ShortcutPurpose};
+use crate::platform::keyboard_state::{held_modifiers, is_modifier_key};
 use crate::platform::low_level_hook::LowLevelHook;
-use crate::platform::overlay_dismissal_watcher::is_modifier_key;
 
 const NO_PRESS: u32 = 0;
+/// The window that records a shortcut knows what it is for.
+const RECORDED_SHORTCUT_IDENTIFIER: i32 = 0;
 
 static INTERCEPTED_KEYS: RwLock<Option<InterceptedKeys>> = RwLock::new(None);
 /// The keys as in the `lparam` of `WM_HOTKEY`. Held keys repeat, but count once.
 static HELD_PRESS: AtomicU32 = AtomicU32::new(NO_PRESS);
 
-#[derive(Clone, Copy)]
-struct InterceptedKeys {
-    notified_window_handle: isize,
-    /// `None` takes every key that can be part of one, to record it.
-    shortcut: Option<KeyboardShortcut>,
+/// A shortcut and what it does.
+pub type AssignedShortcut = (ShortcutPurpose, KeyboardShortcut);
+
+enum InterceptedKeys {
+    Shortcuts { notified_window_handle: isize, shortcuts: Vec<AssignedShortcut> },
+    /// Every key that can be part of a shortcut, to record a new one.
+    Recording { notified_window_handle: isize },
 }
 
-/// Belongs to the thread of `window`, which receives `WM_HOTKEY`.
-pub struct GlobalShortcut {
+/// Belongs to the thread of `window`, which receives `WM_HOTKEY` with the
+/// identifier of the shortcut.
+pub struct GlobalShortcuts {
     window: HWND,
     keyboard_hook: RefCell<Option<LowLevelHook>>,
 }
 
-impl GlobalShortcut {
+impl GlobalShortcuts {
     pub const fn new(window: HWND) -> Self {
         Self {
             window,
@@ -53,35 +60,41 @@ impl GlobalShortcut {
         }
     }
 
-    /// Replaces the previous shortcut and ends recording.
-    pub fn register(&self, shortcut: KeyboardShortcut) {
+    /// Replaces the previous shortcuts and ends recording.
+    pub fn register(&self, mut shortcuts: Vec<AssignedShortcut>) {
         self.release();
-        let is_registered = unsafe {
+        shortcuts.retain(|&(purpose, shortcut)| !self.try_register(purpose, shortcut));
+        if !shortcuts.is_empty() {
+            self.intercept(InterceptedKeys::Shortcuts {
+                notified_window_handle: self.window.0 as isize,
+                shortcuts,
+            });
+        }
+    }
+
+    fn try_register(&self, purpose: ShortcutPurpose, shortcut: KeyboardShortcut) -> bool {
+        unsafe {
             RegisterHotKey(
                 Some(self.window),
-                SCREEN_TEXT_SHORTCUT_IDENTIFIER,
+                to_identifier(purpose),
                 to_native_modifiers(shortcut.modifiers()) | MOD_NOREPEAT,
                 u32::from(shortcut.virtual_key()),
             )
-        };
-        if is_registered.is_err() {
-            self.intercept(self.window, Some(shortcut));
         }
+        .is_ok()
     }
 
     /// Sends the pressed keys to `recording_window` as `WM_HOTKEY`, including
     /// shortcuts that would otherwise go to another application. `Esc` cancels.
     pub fn record(&self, recording_window: HWND) {
         self.release();
-        self.intercept(recording_window, None);
+        self.intercept(InterceptedKeys::Recording {
+            notified_window_handle: recording_window.0 as isize,
+        });
     }
 
-    /// Without the hook, the tray menu still offers the same.
-    fn intercept(&self, notified_window: HWND, shortcut: Option<KeyboardShortcut>) {
-        set_intercepted_keys(Some(InterceptedKeys {
-            notified_window_handle: notified_window.0 as isize,
-            shortcut,
-        }));
+    fn intercept(&self, keys: InterceptedKeys) {
+        set_intercepted_keys(Some(keys));
         *self.keyboard_hook.borrow_mut() =
             LowLevelHook::install(WH_KEYBOARD_LL, Some(intercept_key)).ok();
     }
@@ -90,17 +103,40 @@ impl GlobalShortcut {
         drop(self.keyboard_hook.take());
         set_intercepted_keys(None);
         HELD_PRESS.store(NO_PRESS, Ordering::Release);
-        unsafe {
-            // Fails harmlessly when nothing is registered.
-            let _ = UnregisterHotKey(Some(self.window), SCREEN_TEXT_SHORTCUT_IDENTIFIER);
+        for identifier in [SCREEN_TEXT_SHORTCUT_IDENTIFIER, SELECTION_SHORTCUT_IDENTIFIER] {
+            unsafe {
+                // Fails harmlessly when nothing is registered.
+                let _ = UnregisterHotKey(Some(self.window), identifier);
+            }
         }
     }
 }
 
-impl Drop for GlobalShortcut {
+impl Drop for GlobalShortcuts {
     fn drop(&mut self) {
         self.release();
     }
+}
+
+const fn to_identifier(purpose: ShortcutPurpose) -> i32 {
+    match purpose {
+        ShortcutPurpose::ReadScreenText => SCREEN_TEXT_SHORTCUT_IDENTIFIER,
+        ShortcutPurpose::OpenForSelection => SELECTION_SHORTCUT_IDENTIFIER,
+    }
+}
+
+/// Reads the shortcut from the `wparam` of `WM_HOTKEY`.
+pub fn pressed_shortcut(wparam: WPARAM) -> Option<ShortcutPurpose> {
+    [ShortcutPurpose::ReadScreenText, ShortcutPurpose::OpenForSelection]
+        .into_iter()
+        .find(|&purpose| to_identifier(purpose) as usize == wparam.0)
+}
+
+/// Whether the hook has taken this key from the other applications. Windows then
+/// does not count it as held down.
+pub fn is_taken_key(virtual_key_code: u32) -> bool {
+    let held_press = HELD_PRESS.load(Ordering::Acquire);
+    held_press != NO_PRESS && held_press >> 16 == virtual_key_code
 }
 
 /// Reads the keys from the `lparam` of `WM_HOTKEY`.
@@ -138,16 +174,6 @@ fn set_intercepted_keys(keys: Option<InterceptedKeys>) {
     }
 }
 
-fn held_modifiers() -> ShortcutModifiers {
-    let is_held = |key: VIRTUAL_KEY| unsafe { GetAsyncKeyState(i32::from(key.0)) } < 0;
-    ShortcutModifiers {
-        has_windows: is_held(VK_LWIN) || is_held(VK_RWIN),
-        has_control: is_held(VK_CONTROL),
-        has_alt: is_held(VK_MENU),
-        has_shift: is_held(VK_SHIFT),
-    }
-}
-
 /// Windows opens the Start menu when it sees nothing between pressing and
 /// releasing the Windows key. This key means nothing to any application.
 fn hide_modifiers_from_start_menu() {
@@ -166,61 +192,60 @@ fn hide_modifiers_from_start_menu() {
     }
 }
 
-impl InterceptedKeys {
-    fn include(self, modifiers: ShortcutModifiers, virtual_key: u16) -> bool {
-        self.shortcut.is_none_or(|shortcut| {
-            shortcut.virtual_key() == virtual_key && shortcut.modifiers() == modifiers
-        })
-    }
-
-    fn notify(self, press: u32) {
-        unsafe {
-            let _ = PostMessageW(
-                Some(HWND(self.notified_window_handle as *mut _)),
-                WM_HOTKEY,
-                WPARAM(SCREEN_TEXT_SHORTCUT_IDENTIFIER as usize),
-                LPARAM(press as isize),
-            );
-        }
+fn notify(window_handle: isize, identifier: i32, press: u32) {
+    unsafe {
+        let _ = PostMessageW(
+            Some(HWND(window_handle as *mut _)),
+            WM_HOTKEY,
+            WPARAM(identifier as usize),
+            LPARAM(press as isize),
+        );
     }
 }
 
 /// `true` when no other application may see the key.
 fn take_key(key: u32, is_press: bool) -> bool {
-    let held_press = HELD_PRESS.load(Ordering::Acquire);
-    let is_held = held_press != NO_PRESS && held_press >> 16 == key;
+    let is_held = is_taken_key(key);
     if !is_held && (!is_press || is_modifier_key(key)) {
         return false;
     }
-    let keys = INTERCEPTED_KEYS.read().ok().and_then(|keys| *keys);
+    let Ok(keys) = INTERCEPTED_KEYS.read() else {
+        return false;
+    };
     if is_held {
         if !is_press {
-            HELD_PRESS.store(NO_PRESS, Ordering::Release);
+            let press = HELD_PRESS.swap(NO_PRESS, Ordering::AcqRel);
             // A new shortcut counts from the release on. Otherwise the key that
             // is still held would immediately trigger it.
-            if let Some(keys) = keys.filter(|keys| keys.shortcut.is_none()) {
-                keys.notify(held_press);
+            if let Some(InterceptedKeys::Recording { notified_window_handle }) = *keys {
+                notify(notified_window_handle, RECORDED_SHORTCUT_IDENTIFIER, press);
             }
         }
         return true;
     }
 
     let virtual_key = key as u16;
-    let can_be_recorded =
-        KeyboardShortcut::is_supported_key(virtual_key) || virtual_key == VK_ESCAPE.0;
-    let Some(keys) = keys.filter(|_| can_be_recorded) else {
-        return false;
-    };
     let modifiers = held_modifiers();
-    if !keys.include(modifiers, virtual_key) {
-        return false;
-    }
     let press = to_hotkey_parameter(modifiers, virtual_key);
+    match &*keys {
+        Some(InterceptedKeys::Recording { .. }) => {
+            if !KeyboardShortcut::is_supported_key(virtual_key) && virtual_key != VK_ESCAPE.0 {
+                return false;
+            }
+        }
+        Some(InterceptedKeys::Shortcuts { notified_window_handle, shortcuts }) => {
+            let pressed = shortcuts.iter().find(|(_, shortcut)| {
+                shortcut.virtual_key() == virtual_key && shortcut.modifiers() == modifiers
+            });
+            let Some(&(purpose, _)) = pressed else {
+                return false;
+            };
+            notify(*notified_window_handle, to_identifier(purpose), press);
+        }
+        None => return false,
+    }
     HELD_PRESS.store(press, Ordering::Release);
     hide_modifiers_from_start_menu();
-    if keys.shortcut.is_some() {
-        keys.notify(press);
-    }
     true
 }
 
@@ -238,10 +263,19 @@ unsafe extern "system" fn intercept_key(code: i32, wparam: WPARAM, lparam: LPARA
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::domain::keyboard_shortcut::ShortcutAssignments;
+
+    #[test]
+    fn every_shortcut_is_recognized_when_it_is_pressed() {
+        for purpose in [ShortcutPurpose::ReadScreenText, ShortcutPurpose::OpenForSelection] {
+            assert_eq!(pressed_shortcut(WPARAM(to_identifier(purpose) as usize)), Some(purpose));
+        }
+        assert_eq!(pressed_shortcut(WPARAM(RECORDED_SHORTCUT_IDENTIFIER as usize)), None);
+    }
 
     #[test]
     fn pressed_keys_survive_the_trip_through_a_message() {
-        let shortcut = KeyboardShortcut::default();
+        let shortcut = ShortcutAssignments::default().get(ShortcutPurpose::OpenForSelection);
         let parameter = LPARAM(to_hotkey_parameter(shortcut.modifiers(), shortcut.virtual_key()) as isize);
         assert_eq!(pressed_keys(parameter), (shortcut.modifiers(), shortcut.virtual_key()));
     }

@@ -14,7 +14,7 @@
 
 </div>
 
-Wisp opens a small frosted-glass bar above the text you select with the mouse. It shows what it can find out about the text, such as the result of a calculation or an amount in your currency, and buttons for everything else. You can add buttons of your own too. It is inspired by [PopClip](https://www.popclip.app/) on macOS.
+Wisp opens a small frosted-glass bar above the text you select. It shows what it can find out about the text, such as the result of a calculation or an amount in your currency, and buttons for everything else. You can add buttons of your own too. It is inspired by [PopClip](https://www.popclip.app/) on macOS.
 
 - **Light.** One file of less than a megabyte that uses no CPU while you are not using it.
 - **Private.** No account and no telemetry. Wisp itself goes online only to look for a new version and for exchange rates, and you can turn both off.
@@ -22,7 +22,7 @@ Wisp opens a small frosted-glass bar above the text you select with the mouse. I
 
 ## Contents
 
-[What it does](#what-it-does) · [Instant results](#instant-results) · [Text you cannot select](#text-you-cannot-select) · [Your own buttons](#your-own-buttons) · [Make it yours](#make-it-yours) · [Install](#install) · [What goes online](#what-goes-online) · [Questions](#questions) · [Contributing](#contributing) · [License](#license)
+[What it does](#what-it-does) · [Instant results](#instant-results) · [Text selected with the keyboard](#text-selected-with-the-keyboard) · [Text you cannot select](#text-you-cannot-select) · [Your own buttons](#your-own-buttons) · [Make it yours](#make-it-yours) · [Install](#install) · [What goes online](#what-goes-online) · [Questions](#questions) · [Contributing](#contributing) · [License](#license)
 
 ## What it does
 
@@ -58,6 +58,12 @@ Some text has an answer. Wisp shows it at the left end of the bar, and one click
 
 Wisp follows the region set in Windows, so in Germany `1.250` is a thousand and `5 km` stays as it is.
 
+## Text selected with the keyboard
+
+Press <kbd>Win</kbd> + <kbd>Shift</kbd> + <kbd>Q</kbd> after you select text with the keyboard, and the bar opens above it. You can change the shortcut in the settings.
+
+If you set **Keyboard selection** to **Automatic**, the bar opens by itself as soon as you release the keys, for example after <kbd>Shift</kbd> with the arrow keys or <kbd>Ctrl</kbd> + <kbd>A</kbd>. For this, Wisp has to listen to the keyboard the whole time, so it is off by default. [SECURITY.md](SECURITY.md) explains what it looks at. Some applications do not tell Wisp what is selected; the shortcut works there too.
+
 ## Text you cannot select
 
 ![The text on a poster is framed, and the bar opens for it](assets/readme/picture.gif)
@@ -86,6 +92,7 @@ Click the gear at the right end of the bar, or the Wisp icon next to the clock.
 - **Buttons.** Turn them on or off, drag them into the order you like, and [add your own](#your-own-buttons).
 - **Results.** Turn off the ones you do not need, and choose the currency for conversions.
 - **AI assistant.** ChatGPT, Gemini, or Claude.
+- **Keyboard selection.** With a shortcut, automatically, or not at all.
 - **Theme.** Light, dark, or the same as Windows.
 - **Accent color.** The one in Windows, one of the suggested colors, or your own.
 - **Applications.** Choose where Wisp should stay closed.
@@ -152,7 +159,7 @@ Replacing text goes through the clipboard too. Wisp waits until the application 
 ## Questions
 
 **Why does the bar not open?**<br>
-Wisp reacts to the mouse, not to text selected with the keyboard. It also stays closed over fullscreen applications, and over applications running as administrator unless Wisp runs as administrator too.
+For text selected with the keyboard, it opens only when you press [the shortcut](#text-selected-with-the-keyboard), unless you choose otherwise. Wisp also stays closed over fullscreen applications, and over applications running as administrator unless Wisp runs as administrator too.
 
 **Why are some buttons missing in the terminal and in File Explorer?**<br>
 Wisp never sends the copy, cut, or paste shortcuts to them, because they can have other effects there.
@@ -161,7 +168,7 @@ Wisp never sends the copy, cut, or paste shortcuts to them, because they can hav
 It uses the text recognition of Windows. Very small text and unusual fonts are harder to read, and the language of the text has to be installed in Windows.
 
 **Can I use Wisp with a keyboard or a screen reader?**<br>
-Only in part. The settings work with the keyboard, but the bar opens only for text selected with the mouse, and screen readers cannot read its buttons yet. Wisp also does not follow the high contrast, text size, and animation settings of Windows yet.
+Only in part. The settings work with the keyboard, and the bar can open for text selected with it. Its buttons still need the mouse, though, and screen readers cannot read them yet. Wisp also does not follow the high contrast, text size, and animation settings of Windows yet.
 
 ## Contributing
 

@@ -9,7 +9,8 @@ use crate::constants::theme_palette::RgbaColor;
 use crate::domain::action_identifier::ActionIdentifier;
 use crate::domain::ai_assistant::AiAssistant;
 use crate::domain::currency::Currency;
-use crate::domain::keyboard_shortcut::KeyboardShortcut;
+use crate::domain::keyboard_selection::KeyboardSelectionMode;
+use crate::domain::keyboard_shortcut::{KeyboardShortcut, ShortcutAssignments, ShortcutPurpose};
 use crate::domain::web_button::{WebButton, WebButtonTarget};
 use crate::localization::ui_language::{LanguagePreference, UiLanguage};
 
@@ -18,6 +19,8 @@ const FOLLOWS_SYSTEM: &str = "system";
 const KEY_THEME: &str = "theme";
 const KEY_ACCENT: &str = "accent";
 const KEY_SCREEN_TEXT_SHORTCUT: &str = "screen_text_shortcut";
+const KEY_KEYBOARD_SELECTION: &str = "keyboard_selection";
+const KEY_SELECTION_SHORTCUT: &str = "selection_shortcut";
 const KEY_ASSISTANT: &str = "ai_assistant";
 const KEY_TARGET_CURRENCY: &str = "currency";
 const KEY_STARTUP_DEFAULT_APPLIED: &str = "startup_default_applied";
@@ -69,7 +72,8 @@ pub struct UserSettings {
     pub language: LanguagePreference,
     pub theme: ThemePreference,
     pub accent: AccentPreference,
-    pub screen_text_shortcut: KeyboardShortcut,
+    pub shortcuts: ShortcutAssignments,
+    pub keyboard_selection: KeyboardSelectionMode,
     pub assistant: AiAssistant,
     /// `None` for the currency of the Windows region.
     pub target_currency: Option<Currency>,
@@ -104,8 +108,13 @@ impl UserSettings {
                         .map_or(AccentPreference::System, AccentPreference::Fixed);
                 }
                 KEY_SCREEN_TEXT_SHORTCUT => {
-                    settings.screen_text_shortcut =
-                        KeyboardShortcut::parse(value).unwrap_or_default();
+                    settings.assign_shortcut(ShortcutPurpose::ReadScreenText, value);
+                }
+                KEY_SELECTION_SHORTCUT => {
+                    settings.assign_shortcut(ShortcutPurpose::OpenForSelection, value);
+                }
+                KEY_KEYBOARD_SELECTION => {
+                    settings.keyboard_selection = KeyboardSelectionMode::from_storage_name(value);
                 }
                 KEY_ASSISTANT => settings.assistant = AiAssistant::from_storage_name(value),
                 KEY_TARGET_CURRENCY => settings.target_currency = Currency::from_code(value),
@@ -150,7 +159,15 @@ impl UserSettings {
             format!("{KEY_LANGUAGE}={language}"),
             format!("{KEY_THEME}={}", self.theme.storage_name()),
             format!("{KEY_ACCENT}={accent}"),
-            format!("{KEY_SCREEN_TEXT_SHORTCUT}={}", self.screen_text_shortcut),
+            format!(
+                "{KEY_SCREEN_TEXT_SHORTCUT}={}",
+                self.shortcuts.get(ShortcutPurpose::ReadScreenText)
+            ),
+            format!("{KEY_KEYBOARD_SELECTION}={}", self.keyboard_selection.storage_name()),
+            format!(
+                "{KEY_SELECTION_SHORTCUT}={}",
+                self.shortcuts.get(ShortcutPurpose::OpenForSelection)
+            ),
             format!("{KEY_ASSISTANT}={}", self.assistant.storage_name()),
         ];
         if let Some(currency) = self.target_currency {
@@ -185,6 +202,25 @@ impl UserSettings {
                 .map(|name| format!("{KEY_EXCLUDED_APPLICATION}={name}")),
         );
         lines.join("\n") + "\n"
+    }
+
+    /// Keeps the default when the shortcut cannot be read.
+    fn assign_shortcut(&mut self, purpose: ShortcutPurpose, value: &str) {
+        if let Some(shortcut) = KeyboardShortcut::parse(value) {
+            self.shortcuts.set(purpose, shortcut);
+        }
+    }
+
+    /// The shortcuts that are in use. An older settings file can hold the keys that
+    /// have since become the default of another shortcut; these stay as they were.
+    pub fn active_shortcuts(&self) -> Vec<(ShortcutPurpose, KeyboardShortcut)> {
+        let screen_text = self.shortcuts.get(ShortcutPurpose::ReadScreenText);
+        let selection = self.shortcuts.get(ShortcutPurpose::OpenForSelection);
+        let mut active = vec![(ShortcutPurpose::ReadScreenText, screen_text)];
+        if self.keyboard_selection != KeyboardSelectionMode::Off && selection != screen_text {
+            active.push((ShortcutPurpose::OpenForSelection, selection));
+        }
+        active
     }
 
     pub fn is_action_enabled(&self, identifier: ActionIdentifier) -> bool {
@@ -258,11 +294,16 @@ mod tests {
 
     #[test]
     fn settings_survive_a_round_trip() {
+        let shortcut = |text| KeyboardShortcut::parse(text).expect("a shortcut");
+        let mut shortcuts = ShortcutAssignments::default();
+        shortcuts.set(ShortcutPurpose::ReadScreenText, shortcut("Ctrl + Shift + F9"));
+        shortcuts.set(ShortcutPurpose::OpenForSelection, shortcut("Win + Alt + 5"));
         let mut settings = UserSettings {
             language: LanguagePreference::Fixed(UiLanguage::Turkish),
             theme: ThemePreference::Dark,
             accent: AccentPreference::Fixed(RgbaColor::new(0x0A, 0xB0, 0xFF, 0xFF)),
-            screen_text_shortcut: KeyboardShortcut::parse("Ctrl + Shift + F9").expect("a shortcut"),
+            shortcuts,
+            keyboard_selection: KeyboardSelectionMode::Automatic,
             assistant: AiAssistant::Claude,
             target_currency: Currency::from_code("USD"),
             is_startup_default_applied: true,
@@ -284,6 +325,15 @@ mod tests {
     fn unreadable_lines_fall_back_to_defaults() {
         let settings = UserSettings::parse("garbage\r\nlanguage=xx\r\ntheme=purple\r\naccent=#12345\r\nscreen_text_shortcut=Ctrl + C\r\nai_assistant=clippy\r\nfuture_option=1\r\n");
         assert_eq!(settings, UserSettings::default());
+    }
+
+    #[test]
+    fn keys_are_never_used_for_two_shortcuts() {
+        let settings = UserSettings::parse("screen_text_shortcut=Win + Shift + Q");
+        let taken = KeyboardShortcut::parse("Win + Shift + Q").expect("a shortcut");
+        assert_eq!(settings.active_shortcuts(), [(ShortcutPurpose::ReadScreenText, taken)]);
+        assert_eq!(UserSettings::default().active_shortcuts().len(), 2);
+        assert_eq!(UserSettings::parse("keyboard_selection=off").active_shortcuts().len(), 1);
     }
 
     #[test]

@@ -14,11 +14,25 @@ pub struct CapturedSelection {
     pub visible_areas: Option<Vec<PhysicalRect>>,
 }
 
+/// How the user has selected the text.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SelectionGesture {
+    Mouse {
+        /// Where the mouse button was pressed.
+        start_point: PhysicalPoint,
+        cursor_point: PhysicalPoint,
+    },
+    /// The shortcut asks for text that is already selected.
+    Shortcut,
+    /// Keys such as `Shift` with an arrow, noticed by the keyboard hook.
+    SelectionKeys,
+}
+
 pub trait SelectionReader: Send {
     fn read_selection(
         &self,
         source_window: HWND,
-        cursor_point: PhysicalPoint,
+        gesture: SelectionGesture,
     ) -> Option<CapturedSelection>;
 }
 
@@ -38,11 +52,11 @@ impl SelectionReader for FallbackChainSelectionReader {
     fn read_selection(
         &self,
         source_window: HWND,
-        cursor_point: PhysicalPoint,
+        gesture: SelectionGesture,
     ) -> Option<CapturedSelection> {
         self.readers
             .iter()
-            .filter_map(|reader| reader.read_selection(source_window, cursor_point))
+            .filter_map(|reader| reader.read_selection(source_window, gesture))
             .find(|captured| !captured.text.trim().is_empty())
     }
 }

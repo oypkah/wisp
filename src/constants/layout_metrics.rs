@@ -37,6 +37,9 @@ pub const MINIMUM_DRAG_DISTANCE_PHYSICAL_PX: i32 = 6;
 pub const MAXIMUM_CLICK_HOLD_FOR_DOUBLE_CLICK_MS: u64 = 500;
 /// How far beside the selected text a gesture still counts as touching it.
 pub const SELECTION_TOUCH_TOLERANCE_PHYSICAL_PX: i32 = 8;
+/// Chromium only starts describing its contents when it is asked for the first
+/// time, so the first answer has no text.
+pub const FOCUSED_ELEMENT_MAX_ATTEMPTS: usize = 2;
 
 /// Selection text constraints.
 /// Measured in UTF-16 units; longer selections are ignored rather than truncated.

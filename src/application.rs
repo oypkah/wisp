@@ -3,11 +3,11 @@
 
 use std::rc::Rc;
 
-use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, POINT, WPARAM};
+use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, WPARAM};
 use windows::Win32::UI::Controls::WM_MOUSELEAVE;
 use windows::Win32::UI::Input::KeyboardAndMouse::{TME_LEAVE, TRACKMOUSEEVENT, TrackMouseEvent};
 use windows::Win32::UI::WindowsAndMessaging::{
-    GetCursorPos, PostMessageW, WM_CONTEXTMENU, WM_HOTKEY, WM_LBUTTONUP, WM_MOUSEMOVE, WM_RBUTTONUP,
+    GetForegroundWindow, PostMessageW, WM_CONTEXTMENU, WM_HOTKEY, WM_LBUTTONUP, WM_MOUSEMOVE, WM_RBUTTONUP,
 };
 use windows::core::Result;
 
@@ -19,7 +19,8 @@ use crate::constants::layout_metrics::{
 };
 use crate::constants::theme_palette::ThemeColors;
 use crate::constants::window_identifiers::{
-    WM_APP_DISMISS_OVERLAY, WM_APP_EXCHANGE_RATES_READY, WM_APP_LANGUAGE_CHANGED, WM_APP_OPEN_SETTINGS,
+    WM_APP_DISMISS_OVERLAY, WM_APP_EXCHANGE_RATES_READY, WM_APP_KEYBOARD_SELECTION,
+    WM_APP_KEYBOARD_SELECTION_MODE_CHANGED, WM_APP_LANGUAGE_CHANGED, WM_APP_OPEN_SETTINGS,
     WM_APP_PRACTICE_SUCCEEDED, WM_APP_SCREEN_TEXT_PRACTICE_SUCCEEDED, WM_APP_SCREEN_TEXT_READY,
     WM_APP_SELECTION_GESTURE, WM_APP_SELECTION_READY, WM_APP_TRAY_ICON_EVENT,
     WM_APP_UPDATE_PROGRESS, WM_APP_UPDATE_STATE_CHANGED,
@@ -29,14 +30,18 @@ use crate::domain::bubble_shape::{ArrowEdge, BubbleShape};
 use crate::domain::geometry::{
     LogicalPoint, PhysicalPoint, PhysicalRect, PopupPlacementRequest, place_popup,
 };
+use crate::domain::keyboard_selection::KeyboardSelectionMode;
+use crate::domain::keyboard_shortcut::ShortcutPurpose;
 use crate::domain::selection_context::{SelectionContext, SelectionEditability};
 use crate::exchange_rates::exchange_rate_provider::ExchangeRateProvider;
 use crate::localization::ui_text::UiText;
 use crate::platform::application_catalog::{executable_names_for_window, is_own_window};
 use crate::platform::display_environment::{
-    MonitorDescriptor, is_fullscreen_application_active, query_monitor_at_point,
+    MonitorDescriptor, is_fullscreen_application_active, query_cursor_position,
+    query_monitor_at_point,
 };
-use crate::platform::global_shortcut::GlobalShortcut;
+use crate::platform::global_shortcuts::{GlobalShortcuts, pressed_shortcut};
+use crate::platform::keyboard_selection_detector::KeyboardSelectionDetector;
 use crate::platform::local_time::today;
 use crate::platform::mouse_selection_detector::MouseSelectionDetector;
 use crate::platform::overlay_dismissal_watcher::OverlayDismissalWatcher;
@@ -55,7 +60,7 @@ use crate::rendering::tooltip_window::{TooltipAnchor, TooltipWindow};
 use crate::screen_text::region_selector::frame_screen_region;
 use crate::screen_text::screen_text_reader::ScreenTextReader;
 use crate::screen_text::text_recognizer::RecognitionFailure;
-use crate::selection::selection_reader::SelectionReader;
+use crate::selection::selection_reader::{SelectionGesture, SelectionReader};
 use crate::selection::selection_worker::{
     ExtractedSelection, ExtractionRequest, SelectionEdit, SelectionWorker,
 };
@@ -104,7 +109,9 @@ pub struct ApplicationController {
     action_registry: Rc<ActionRegistry>,
     selection_worker: SelectionWorker,
     screen_text_reader: ScreenTextReader,
-    global_shortcut: Rc<GlobalShortcut>,
+    global_shortcuts: Rc<GlobalShortcuts>,
+    /// Only exists while the bar opens by itself for the keyboard.
+    keyboard_selection_detector: Option<KeyboardSelectionDetector>,
     updater: Rc<Updater>,
     exchange_rate_provider: ExchangeRateProvider,
     settings_store: Rc<SettingsStore>,
@@ -131,16 +138,14 @@ impl ApplicationController {
         let mouse_detector = MouseSelectionDetector::install(overlay_window_handle)?;
 
         let settings_store = Rc::new(settings_store);
-        let global_shortcut = Rc::new(GlobalShortcut::new(overlay_window_handle));
-        global_shortcut.register(settings_store.current().screen_text_shortcut);
         let welcome_window_handle = if settings_store.current().is_welcome_completed {
             None
         } else {
             let factories = graphics_device.factories.clone();
-            WelcomeWindow::open(cursor_position(), factories, Rc::clone(&settings_store)).ok()
+            WelcomeWindow::open(query_cursor_position(), factories, Rc::clone(&settings_store)).ok()
         };
 
-        let controller = Self {
+        let mut controller = Self {
             overlay_window_handle,
             graphics_device,
             glass_surface,
@@ -150,7 +155,8 @@ impl ApplicationController {
             action_registry: Rc::new(action_registry),
             selection_worker: SelectionWorker::start(overlay_window_handle, selection_reader),
             screen_text_reader: ScreenTextReader::new(overlay_window_handle),
-            global_shortcut,
+            global_shortcuts: Rc::new(GlobalShortcuts::new(overlay_window_handle)),
+            keyboard_selection_detector: None,
             updater: Rc::new(Updater::new(overlay_window_handle)),
             exchange_rate_provider: ExchangeRateProvider::new(overlay_window_handle),
             settings_store,
@@ -159,8 +165,26 @@ impl ApplicationController {
             active_session: None,
             is_paused: false,
         };
+        controller.apply_keyboard_settings();
         controller.check_for_update();
         Ok(controller)
+    }
+
+    fn apply_keyboard_settings(&mut self) {
+        self.global_shortcuts.register(self.settings_store.current().active_shortcuts());
+        self.update_keyboard_detection();
+    }
+
+    /// Wisp listens to the keyboard only while that can open the bar.
+    fn update_keyboard_detection(&mut self) {
+        let mode = self.settings_store.current().keyboard_selection;
+        let is_needed = mode == KeyboardSelectionMode::Automatic && !self.is_paused;
+        if !is_needed {
+            self.keyboard_selection_detector = None;
+        } else if self.keyboard_selection_detector.is_none() {
+            self.keyboard_selection_detector =
+                KeyboardSelectionDetector::install(self.overlay_window_handle).ok();
+        }
     }
 
     fn check_for_update(&self) {
@@ -236,9 +260,37 @@ impl ApplicationController {
         }
         self.selection_worker.request_extraction(ExtractionRequest {
             source_window_handle: snapshot.source_window_handle,
-            start_point: snapshot.start_point,
-            cursor_point: snapshot.cursor_point,
+            gesture: SelectionGesture::Mouse {
+                start_point: snapshot.start_point,
+                cursor_point: snapshot.cursor_point,
+            },
         });
+    }
+
+    fn request_keyboard_selection(&self, gesture: SelectionGesture) {
+        if self.is_paused || is_fullscreen_application_active(self.overlay_window_handle) {
+            return;
+        }
+        let active_window = unsafe { GetForegroundWindow() };
+        if is_own_window(active_window) || self.is_application_excluded(active_window) {
+            return;
+        }
+        self.selection_worker.request_extraction(ExtractionRequest {
+            source_window_handle: active_window.0 as isize,
+            gesture,
+        });
+    }
+
+    fn on_shortcut_pressed(&mut self, purpose: ShortcutPurpose) {
+        match purpose {
+            ShortcutPurpose::ReadScreenText => {
+                self.read_screen_text();
+                self.process_update_steps();
+            }
+            ShortcutPurpose::OpenForSelection => {
+                self.request_keyboard_selection(SelectionGesture::Shortcut);
+            }
+        }
     }
 
     fn is_window_excluded(&self, window: HWND, cursor_point: PhysicalPoint) -> bool {
@@ -247,6 +299,10 @@ impl ApplicationController {
                 WelcomeWindow::is_practice_gesture(welcome_window, window, cursor_point)
             });
         }
+        self.is_application_excluded(window)
+    }
+
+    fn is_application_excluded(&self, window: HWND) -> bool {
         let settings = self.settings_store.current();
         !settings.excluded_applications().is_empty()
             && executable_names_for_window(window)
@@ -547,7 +603,8 @@ impl ApplicationController {
             WM_LBUTTONUP => Some(TrayMenuCommand::OpenSettings),
             WM_RBUTTONUP | WM_CONTEXTMENU => {
                 self.check_for_update();
-                let shortcut = self.settings_store.current().screen_text_shortcut;
+                let shortcuts = self.settings_store.current().shortcuts;
+                let shortcut = shortcuts.get(ShortcutPurpose::ReadScreenText);
                 let update = match self.updater.state() {
                     UpdateState::Available(version) => Some(version),
                     UpdateState::NoneKnown | UpdateState::Downloading => None,
@@ -576,6 +633,7 @@ impl ApplicationController {
             Some(TrayMenuCommand::TogglePause) => {
                 self.is_paused = !self.is_paused;
                 MouseSelectionDetector::set_paused(self.is_paused);
+                self.update_keyboard_detection();
                 self.tray_icon.update_tooltip(self.is_paused, self.ui_text());
                 if self.is_paused {
                     self.dismiss_overlay();
@@ -597,13 +655,13 @@ impl ApplicationController {
             factories: self.graphics_device.factories.clone(),
             store: Rc::clone(&self.settings_store),
             action_registry: Rc::clone(&self.action_registry),
-            global_shortcut: Rc::clone(&self.global_shortcut),
+            global_shortcuts: Rc::clone(&self.global_shortcuts),
             updater: Rc::clone(&self.updater),
             notified_window: self.overlay_window_handle,
         };
         let existing = self.settings_window_handle;
         self.settings_window_handle =
-            SettingsWindow::open(existing, cursor_position(), services).ok();
+            SettingsWindow::open(existing, query_cursor_position(), services).ok();
     }
 
     fn redraw_active_session(&self) {
@@ -645,14 +703,6 @@ fn notify_window(window: HWND, message_id: u32) {
     }
 }
 
-fn cursor_position() -> PhysicalPoint {
-    let mut cursor = POINT::default();
-    unsafe {
-        let _ = GetCursorPos(&mut cursor);
-    }
-    PhysicalPoint::new(cursor.x, cursor.y)
-}
-
 /// Positions the bar near the cursor and aims its arrow at the selection.
 fn place_bubble(
     layout: &ActionBarLayout,
@@ -686,7 +736,7 @@ impl WindowMessageHandler for ApplicationController {
         &mut self,
         _window_handle: HWND,
         message_id: u32,
-        _wparam: WPARAM,
+        wparam: WPARAM,
         lparam: LPARAM,
     ) -> Option<LRESULT> {
         match message_id {
@@ -694,9 +744,14 @@ impl WindowMessageHandler for ApplicationController {
             WM_APP_SELECTION_READY => self.on_selection_extraction_ready(),
             WM_APP_SCREEN_TEXT_READY => self.on_screen_text_ready(),
             WM_HOTKEY => {
-                self.read_screen_text();
-                self.process_update_steps();
+                if let Some(purpose) = pressed_shortcut(wparam) {
+                    self.on_shortcut_pressed(purpose);
+                }
             }
+            WM_APP_KEYBOARD_SELECTION => {
+                self.request_keyboard_selection(SelectionGesture::SelectionKeys);
+            }
+            WM_APP_KEYBOARD_SELECTION_MODE_CHANGED => self.apply_keyboard_settings(),
             WM_APP_UPDATE_PROGRESS => self.process_update_steps(),
             WM_APP_EXCHANGE_RATES_READY => self.on_exchange_rates_ready(),
             WM_APP_DISMISS_OVERLAY => {

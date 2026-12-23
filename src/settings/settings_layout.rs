@@ -4,17 +4,20 @@ use std::borrow::Cow;
 
 use crate::actions::action_registry::ActionSummary;
 use crate::actions::selection_action::ActionPlacement;
+use crate::constants::about_constants::APPLICATION_NAME;
 use crate::constants::theme_palette::{ACCENT_PRESETS, GLYPH_APPLICATION, RgbaColor};
 use crate::domain::action_identifier::ActionIdentifier;
 use crate::domain::ai_assistant::AiAssistant;
 use crate::domain::currency::Currency;
 use crate::domain::geometry::{LogicalPoint, LogicalRect};
-use crate::domain::keyboard_shortcut::KeyboardShortcut;
+use crate::domain::keyboard_selection::KeyboardSelectionMode;
+use crate::domain::keyboard_shortcut::ShortcutPurpose;
 use crate::domain::web_button::WebButtonTarget;
 use crate::localization::ui_language::LanguagePreference;
 use crate::localization::ui_text::{UiText, insert_version};
 use crate::platform::language_format::currency_name;
 use crate::rendering::form_controls::{choice_area, control_bounds, split_evenly};
+use crate::settings::about_link::AboutLink;
 use crate::settings::settings_page::SettingsPage;
 use crate::settings::user_settings::{AccentPreference, ThemePreference, UserSettings};
 use crate::update::updater::UpdateState;
@@ -45,6 +48,7 @@ const GRIP_WIDTH_DIP: f32 = 20.0;
 const ACTION_LABEL_INDENT_DIP: f32 = 12.0;
 /// The place of the glyph in front of a label.
 pub const LABEL_GLYPH_WIDTH_DIP: f32 = 26.0;
+const LOGO_SIZE_DIP: f32 = 34.0;
 const SWATCH_WIDTH_DIP: f32 = 19.0;
 const SWATCH_GROUP_GAP_DIP: f32 = 6.0;
 const ICON_BUTTON_SIZE_DIP: f32 = 26.0;
@@ -59,7 +63,8 @@ pub enum SettingsCommand {
     InstallUpdate,
     ToggleStartup,
     ToggleUpdateCheck,
-    RecordShortcut,
+    SelectKeyboardSelection(KeyboardSelectionMode),
+    RecordShortcut(ShortcutPurpose),
     SelectAssistant(AiAssistant),
     ChooseLanguage,
     SelectTheme(ThemePreference),
@@ -74,6 +79,7 @@ pub enum SettingsCommand {
     RemoveWebButton(u32),
     RemoveApplication(usize),
     AddApplication,
+    OpenAboutLink(AboutLink),
 }
 
 /// What the window shows besides the settings of the user.
@@ -89,14 +95,19 @@ pub struct SystemState {
 pub enum ShortcutFieldState {
     Idle,
     /// Waits for the keys of a new shortcut.
-    Waiting,
-    /// Still waits, after keys that would get in the way of typing.
-    Rejected,
+    Waiting(ShortcutPurpose),
+    /// Still waits, after keys that would get in the way of typing or that already
+    /// belong to the other shortcut.
+    Rejected(ShortcutPurpose),
 }
 
 impl ShortcutFieldState {
-    pub const fn is_recording(self) -> bool {
-        matches!(self, Self::Waiting | Self::Rejected)
+    /// The shortcut that is being replaced.
+    pub const fn recorded_purpose(self) -> Option<ShortcutPurpose> {
+        match self {
+            Self::Idle => None,
+            Self::Waiting(purpose) | Self::Rejected(purpose) => Some(purpose),
+        }
     }
 }
 
@@ -112,6 +123,9 @@ pub enum ElementVisual {
     EmptyList(&'static str),
     /// Covers its whole row, so clicking the label works too.
     Toggle { is_on: bool },
+    /// Covers its whole row, which opens something outside of Wisp.
+    LinkRow,
+    Logo,
     /// Shows that the row can be dragged to another place.
     DragGrip,
     Dropdown(String),
@@ -174,6 +188,7 @@ impl SettingsLayout {
             SettingsPage::Applications => {
                 builder.add_applications_page(settings.excluded_applications());
             }
+            SettingsPage::About => builder.add_about_page(system_state.update),
         }
         builder.finish()
     }
@@ -334,8 +349,47 @@ impl LayoutBuilder {
             !settings.is_update_check_disabled,
             SettingsCommand::ToggleUpdateCheck,
         );
-        self.add_shortcut_row(settings.screen_text_shortcut, shortcut_field_state);
+        self.add_keyboard_selection_row(settings.keyboard_selection);
+        if settings.keyboard_selection != KeyboardSelectionMode::Off {
+            self.add_shortcut_row(
+                text.settings_selection_shortcut,
+                text.settings_hint_selection_shortcut,
+                ShortcutPurpose::OpenForSelection,
+                settings,
+                shortcut_field_state,
+            );
+        }
+        self.add_shortcut_row(
+            text.label_read_screen_text,
+            text.settings_hint_read_screen_text,
+            ShortcutPurpose::ReadScreenText,
+            settings,
+            shortcut_field_state,
+        );
         self.add_assistant_row(settings.assistant);
+    }
+
+    fn add_about_page(&mut self, update: UpdateState) {
+        self.add_update_card(update);
+        let row = self.next_setting_card();
+        let logo = LogicalRect::new(
+            row.x + ROW_PADDING_DIP,
+            row.y + (row.height - LOGO_SIZE_DIP) * 0.5,
+            LOGO_SIZE_DIP,
+            LOGO_SIZE_DIP,
+        );
+        self.add(logo, ElementVisual::Logo, None);
+        let name_row = LogicalRect::new(logo.right(), row.y, row.right() - logo.right(), row.height);
+        let name = format!("{APPLICATION_NAME} {}", env!("CARGO_PKG_VERSION"));
+        self.add_label_with_hint(name_row, None, &name, self.text.about_description);
+
+        self.begin_card(AboutLink::ALL.len(), SETTING_ROW_HEIGHT_DIP);
+        for link in AboutLink::ALL {
+            let row = self.next_row();
+            self.add(row, ElementVisual::LinkRow, Some(SettingsCommand::OpenAboutLink(link)));
+            let (label, hint) = (link.label(self.text), link.hint(self.text));
+            self.add_label_with_hint(row, Some(link.glyph()), label, hint);
+        }
     }
 
     fn add_results_page(
@@ -540,20 +594,45 @@ impl LayoutBuilder {
         }
     }
 
-    fn add_shortcut_row(&mut self, shortcut: KeyboardShortcut, state: ShortcutFieldState) {
-        let bounds = self.add_setting_row(
-            self.text.label_read_screen_text,
-            self.text.settings_hint_read_screen_text,
-        );
-        let visual = ElementVisual::ShortcutField {
-            text: match state {
-                ShortcutFieldState::Idle => shortcut.to_string(),
-                ShortcutFieldState::Waiting => self.text.settings_shortcut_prompt.to_string(),
-                ShortcutFieldState::Rejected => self.text.settings_shortcut_rejected.to_string(),
-            },
-            is_recording: state.is_recording(),
+    fn add_keyboard_selection_row(&mut self, selected: KeyboardSelectionMode) {
+        let text = self.text;
+        let options = KeyboardSelectionMode::ALL.map(|mode| {
+            let name = match mode {
+                KeyboardSelectionMode::Off => text.settings_keyboard_selection_off,
+                KeyboardSelectionMode::Shortcut => text.settings_keyboard_selection_shortcut,
+                KeyboardSelectionMode::Automatic => text.settings_keyboard_selection_automatic,
+            };
+            (name, mode == selected, SettingsCommand::SelectKeyboardSelection(mode))
+        });
+        let hint = if selected == KeyboardSelectionMode::Automatic {
+            text.settings_hint_keyboard_listening
+        } else {
+            text.settings_hint_keyboard_selection
         };
-        self.add(bounds, visual, Some(SettingsCommand::RecordShortcut));
+        self.add_segments_row(text.settings_keyboard_selection, hint, options);
+    }
+
+    fn add_shortcut_row(
+        &mut self,
+        label: &str,
+        hint: &'static str,
+        purpose: ShortcutPurpose,
+        settings: &UserSettings,
+        state: ShortcutFieldState,
+    ) {
+        let bounds = self.add_setting_row(label, hint);
+        let is_recording = state.recorded_purpose() == Some(purpose);
+        let text = match state {
+            ShortcutFieldState::Waiting(_) if is_recording => {
+                self.text.settings_shortcut_prompt.to_string()
+            }
+            ShortcutFieldState::Rejected(_) if is_recording => {
+                self.text.settings_shortcut_rejected.to_string()
+            }
+            _ => settings.shortcuts.get(purpose).to_string(),
+        };
+        let visual = ElementVisual::ShortcutField { text, is_recording };
+        self.add(bounds, visual, Some(SettingsCommand::RecordShortcut(purpose)));
     }
 
     fn add_language_row(&mut self, preference: LanguagePreference) {
@@ -762,7 +841,9 @@ mod tests {
             SettingsCommand::InstallUpdate,
             SettingsCommand::ToggleStartup,
             SettingsCommand::ToggleUpdateCheck,
-            SettingsCommand::RecordShortcut,
+            SettingsCommand::SelectKeyboardSelection(KeyboardSelectionMode::Automatic),
+            SettingsCommand::RecordShortcut(ShortcutPurpose::ReadScreenText),
+            SettingsCommand::RecordShortcut(ShortcutPurpose::OpenForSelection),
             SettingsCommand::SelectAssistant(AiAssistant::Claude),
             SettingsCommand::ChooseLanguage,
             SettingsCommand::SelectTheme(ThemePreference::Dark),
@@ -779,6 +860,8 @@ mod tests {
             SettingsCommand::AddWebButton,
             SettingsCommand::RemoveApplication(1),
             SettingsCommand::AddApplication,
+            SettingsCommand::OpenAboutLink(AboutLink::SourceCode),
+            SettingsCommand::OpenAboutLink(AboutLink::SettingsFolder),
         ] {
             let mut reached = layouts.iter().map(|layout| command_at_center_of(layout, command));
             assert!(reached.any(|reached| reached == Some(command)), "{command:?}");

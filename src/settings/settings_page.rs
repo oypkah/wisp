@@ -2,7 +2,8 @@
 
 use crate::constants::theme_palette::{
     ACCENT_BLUE, ACCENT_GREEN, ACCENT_ORANGE, ACCENT_PURPLE, ACCENT_YELLOW, GLYPH_APPLICATION,
-    GLYPH_BUTTON_LIST, GLYPH_COLOR, GLYPH_RESULTS, GLYPH_SETTINGS, RgbaColor,
+    ACCENT_PINK, GLYPH_BUTTON_LIST, GLYPH_COLOR, GLYPH_INFORMATION, GLYPH_RESULTS, GLYPH_SETTINGS,
+    RgbaColor,
 };
 use crate::localization::ui_text::UiText;
 
@@ -13,11 +14,18 @@ pub enum SettingsPage {
     Results,
     Buttons,
     Applications,
+    About,
 }
 
 impl SettingsPage {
-    pub const ALL: [Self; 5] =
-        [Self::General, Self::Appearance, Self::Results, Self::Buttons, Self::Applications];
+    pub const ALL: [Self; 6] = [
+        Self::General,
+        Self::Appearance,
+        Self::Results,
+        Self::Buttons,
+        Self::Applications,
+        Self::About,
+    ];
 
     pub const fn title(self, text: &UiText) -> &'static str {
         match self {
@@ -26,6 +34,7 @@ impl SettingsPage {
             Self::Results => text.settings_page_results,
             Self::Buttons => text.settings_page_buttons,
             Self::Applications => text.settings_page_applications,
+            Self::About => text.settings_page_about,
         }
     }
 
@@ -37,6 +46,7 @@ impl SettingsPage {
             Self::Results => text.settings_hint_results,
             Self::Buttons => text.settings_hint_buttons,
             Self::Applications => text.settings_hint_applications,
+            Self::About => text.settings_hint_about,
         }
     }
 
@@ -47,6 +57,7 @@ impl SettingsPage {
             Self::Results => GLYPH_RESULTS,
             Self::Buttons => GLYPH_BUTTON_LIST,
             Self::Applications => GLYPH_APPLICATION,
+            Self::About => GLYPH_INFORMATION,
         }
     }
 
@@ -58,6 +69,7 @@ impl SettingsPage {
             Self::Results => ACCENT_YELLOW,
             Self::Buttons => ACCENT_ORANGE,
             Self::Applications => ACCENT_GREEN,
+            Self::About => ACCENT_PINK,
         }
     }
 }

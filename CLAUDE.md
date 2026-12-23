@@ -4,7 +4,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## Overview
 
-Wisp is a PopClip-style text selection bar for Windows 11, written in Rust directly on the `windows` crate (Win32, `Windows.UI.Composition`, Direct2D/DirectWrite, UI Automation) without a UI framework or WebView. Selecting text with the mouse opens a small frosted-glass pill whose buttons depend on the selection.
+Wisp is a PopClip-style text selection bar for Windows 11, written in Rust directly on the `windows` crate (Win32, `Windows.UI.Composition`, Direct2D/DirectWrite, UI Automation) without a UI framework or WebView. Selecting text with the mouse, or with the keyboard and a shortcut, opens a small frosted-glass pill whose buttons depend on the selection.
 
 ## Commands
 
@@ -31,6 +31,14 @@ cargo test -- --ignored                          # uses the real clipboard and d
 3. `SelectionWorker`, a background thread with its own COM apartment, reads the text through a chain of `SelectionReader`s: UI Automation first, then a simulated copy with the clipboard restored afterwards. It also records whether the text can be edited (`SelectionEditability`) and which window was active.
 4. `ActionRegistry` evaluates the enabled `SelectionAction`s against the `SelectionContext` and the `ActionEnvironment`, and the pill opens. `OverlayDismissalWatcher` holds the keyboard and window hooks only while it is visible.
 5. A clicked action returns an `ActionEffect` and never touches another application itself. The pill closes first; then copying and opening run on the UI thread, while cutting, pasting, and replacing run on `SelectionWorker`, and only if the recorded window is still active.
+
+### Text selected with the keyboard
+
+- `KeyboardSelectionMode` decides when the pill opens: never, with a shortcut (the default), or automatically. `SelectionGesture` tells the readers how the text was selected.
+- `KeyboardSelectionDetector` is a permanent keyboard hook, so it exists only in the automatic mode and not while Wisp is paused. It reports a selection once the modifiers are released, not for every arrow key, and never keeps a key.
+- Only the shortcut may simulate a copy, after its keys are released. In the automatic mode, `Shift` with an arrow also selects cells and files, which nobody wants copied.
+- Applications answer UI Automation in their own ways: Chromium returns no text the first time it is asked, Firefox does not know the focused field until the focus moves, and Visual Studio puts the line number in front of a selected line, even if nothing is selected. `UiAutomationSelectionReader` asks twice and removes the line number.
+- `query_keyboard_anchor` places the pill above the first visible line of the selection, or else at the text cursor or the mouse.
 
 ### Results and buttons
 
@@ -62,7 +70,7 @@ To add a result or a built-in button, implement `SelectionAction` in `src/action
 - `frame_screen_region` freezes the screen in a `ScreenImage` and blocks in its own message loop until the user has framed a region or cancelled.
 - `ScreenTextReader` recognizes the text on a short-lived background thread with `Windows.Media.Ocr`, which works offline and only knows the languages installed in Windows. It also passes the surroundings of the region, because a few tightly cut words are often not recognized.
 - The result opens the same pill as a read-only selection, so actions copy instead of replacing.
-- `GlobalShortcut` registers the shortcut with Windows. If another application already holds the keys, a keyboard hook takes them first; that hook exists only then and while the settings window records a new shortcut.
+- `GlobalShortcuts` registers this shortcut and the one for selected text with Windows. If another application already holds the keys, a keyboard hook takes them first; that hook exists only then and while the settings window records a new shortcut.
 
 ### Updates
 

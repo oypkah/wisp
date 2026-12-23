@@ -102,6 +102,10 @@ pub const ACCENT_PINK: RgbaColor = RgbaColor::new(0xEC, 0x4F, 0x9A, 0xFF);
 pub const ACCENT_ORANGE: RgbaColor = RgbaColor::new(0xF5, 0x8A, 0x1F, 0xFF);
 pub const ACCENT_GREEN: RgbaColor = RgbaColor::new(0x2F, 0xB3, 0x6A, 0xFF);
 
+/// The dark part of the application icon.
+pub const LOGO_BACKGROUND: RgbaColor = RgbaColor::new(0x3B, 0x3E, 0x48, 0xFF);
+pub const LOGO_CURSOR: RgbaColor = LIGHT_TEXT_ON_ACCENT;
+
 /// Offered in the settings, starting with the color of the application icon.
 pub const ACCENT_PRESETS: [RgbaColor; 7] = [
     ACCENT_YELLOW,
@@ -162,6 +166,11 @@ pub const GLYPH_RESULTS: char = '\u{E945}';
 pub const GLYPH_DICTIONARY: char = '\u{E82D}';
 pub const GLYPH_SOURCE_CODE: char = '\u{E943}';
 pub const GLYPH_PACKAGE: char = '\u{E7B8}';
+pub const GLYPH_NEWS: char = '\u{E734}';
+pub const GLYPH_FEEDBACK: char = '\u{ED15}';
+pub const GLYPH_LOCK: char = '\u{E72E}';
+pub const GLYPH_DOCUMENT: char = '\u{E8A5}';
+pub const GLYPH_FOLDER: char = '\u{E8B7}';
 
 /// The small landscape in the welcome window, which looks the same in every theme.
 pub const PICTURE_SKY: RgbaColor = RgbaColor::new(0xBF, 0xE1, 0xF6, 0xFF);

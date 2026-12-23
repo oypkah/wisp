@@ -10,9 +10,9 @@ Only the [latest version](https://github.com/oypkah/wisp/releases/latest) receiv
 
 ## What Wisp has access to
 
-- **Selected text.** It is read after you select it with the mouse, and it is not stored or logged.
+- **Selected text.** It is read after you select it with the mouse, press the shortcut for selected text, or, if you have chosen that, select it with the keyboard. It is not stored or logged.
 - **Clipboard.** Wisp uses it for some applications and for replacing text, and then puts your own contents back. In applications where it has to simulate a copy, the selected text can also appear in the clipboard history of Windows.
 - **Mouse.** Wisp listens to it while it runs, to notice when you have selected something.
-- **Keyboard.** Wisp listens to it only while the bar is open, while you record a new shortcut, and while another application holds the shortcut for reading text from the screen.
+- **Keyboard.** Wisp listens to it only while the bar is open, while you record a new shortcut, and while another application holds one of the shortcuts of Wisp. If you set "Keyboard selection" to "Automatic", it listens the whole time, except while it is paused. It then only checks whether a key selects text, such as <kbd>Shift</kbd> with an arrow key, and keeps nothing you type. This is off by default.
 - **Buttons you add.** They can open web pages only, not programs or files, and only when you click them.
 - **Internet.** Wisp asks GitHub for the latest version and downloads it when you click **Update**. When you select an amount in another currency, it downloads the daily rates of the European Central Bank, without telling anyone the amount. You can turn both off. Wisp connects only through HTTPS and installs a file only if its SHA-256 matches the one GitHub lists. The README lists [what your browser gets](README.md#what-goes-online) when you click a button that opens it.

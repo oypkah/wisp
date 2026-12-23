@@ -1,5 +1,6 @@
 //! User preferences: what they are, where they are kept, and the window that edits them.
 
+pub mod about_link;
 pub mod button_editor;
 pub mod settings_layout;
 pub mod settings_page;

@@ -35,7 +35,7 @@ use crate::constants::window_identifiers::{
 };
 use crate::domain::ai_assistant::AiAssistant;
 use crate::domain::geometry::{LogicalPoint, LogicalRect, PhysicalPoint};
-use crate::domain::keyboard_shortcut::KeyboardShortcut;
+use crate::domain::keyboard_shortcut::{KeyboardShortcut, ShortcutPurpose};
 use crate::localization::ui_text::{SHORTCUT_PLACEHOLDER, UiText};
 use crate::platform::application_icon::{load_application_icon, load_application_icon_at};
 use crate::platform::child_control::{
@@ -350,7 +350,7 @@ impl WelcomeWindow {
         let (picture_hint, picture_hint_color) = if self.has_read_screen_text {
             (text.welcome_screen_text_done.to_string(), colors.primary_text)
         } else {
-            let shortcut = self.store.current().screen_text_shortcut;
+            let shortcut = self.store.current().shortcuts.get(ShortcutPurpose::ReadScreenText);
             (screen_text_hint(text, shortcut), colors.secondary_text)
         };
         let selected_assistant = self.store.current().assistant;
@@ -606,6 +606,7 @@ unsafe extern "system" fn welcome_window_procedure(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::domain::keyboard_shortcut::ShortcutAssignments;
     use crate::localization::ui_language::UiLanguage;
     use crate::rendering::direct2d_canvas::{
         measure_single_line_text_width_dip, measure_wrapped_text_height_dip,
@@ -613,7 +614,7 @@ mod tests {
 
     #[test]
     fn every_hint_names_the_shortcut() {
-        let shortcut = KeyboardShortcut::default();
+        let shortcut = ShortcutAssignments::default().get(ShortcutPurpose::ReadScreenText);
         for language in UiLanguage::ALL {
             let hint = screen_text_hint(language.text(), shortcut);
             assert!(hint.contains(&shortcut.to_string()), "{language:?}: {hint}");

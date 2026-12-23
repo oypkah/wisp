@@ -8,14 +8,17 @@ use windows::Win32::System::Com::{CLSCTX_INPROC_SERVER, CoCreateInstance, CoTask
 use windows::Win32::System::Ole::SafeArrayDestroy;
 use windows::Win32::UI::Accessibility::{
     CUIAutomation, IUIAutomation, IUIAutomationElement, IUIAutomationTextPattern,
-    IUIAutomationTextRange, IUIAutomationValuePattern, UIA_IsReadOnlyAttributeId,
-    UIA_TextPatternId, UIA_ValuePatternId,
+    IUIAutomationTextRange, IUIAutomationValuePattern, TextPatternRangeEndpoint_End,
+    TextPatternRangeEndpoint_Start, UIA_IsReadOnlyAttributeId, UIA_TextPatternId,
+    UIA_ValuePatternId,
 };
 
-use crate::constants::layout_metrics::MAXIMUM_SELECTION_UTF16_LENGTH;
-use crate::domain::geometry::{PhysicalPoint, PhysicalRect};
+use crate::constants::layout_metrics::{
+    FOCUSED_ELEMENT_MAX_ATTEMPTS, MAXIMUM_SELECTION_UTF16_LENGTH,
+};
+use crate::domain::geometry::PhysicalRect;
 use crate::domain::selection_context::SelectionEditability;
-use crate::selection::selection_reader::{CapturedSelection, SelectionReader};
+use crate::selection::selection_reader::{CapturedSelection, SelectionGesture, SelectionReader};
 
 pub struct UiAutomationSelectionReader;
 
@@ -91,6 +94,27 @@ impl UiAutomationSelectionReader {
         }
     }
 
+    /// The text of a range without the line number that Visual Studio puts in front
+    /// of it for screen readers, even if nothing is selected.
+    fn query_text(text_range: &IUIAutomationTextRange, maximum_length: i32) -> Option<String> {
+        let text = String::from_utf16_lossy(&unsafe { text_range.GetText(maximum_length) }.ok()?);
+        let Some(line_number) = find_possible_line_number(&text) else {
+            return Some(text);
+        };
+        let empty_range_text = unsafe {
+            text_range.Clone().and_then(|empty_range| {
+                empty_range.MoveEndpointByRange(
+                    TextPatternRangeEndpoint_End,
+                    text_range,
+                    TextPatternRangeEndpoint_Start,
+                )?;
+                empty_range.GetText(maximum_length)
+            })
+        };
+        let is_added = empty_range_text.is_ok_and(|added_text| added_text == line_number);
+        Some(if is_added { text[line_number.len()..].to_string() } else { text })
+    }
+
     fn extract_from_element(
         automation: &IUIAutomation,
         element: &IUIAutomationElement,
@@ -112,20 +136,18 @@ impl UiAutomationSelectionReader {
             let mut visible_areas = Some(Vec::new());
             for range_index in 0..range_count {
                 if let Ok(text_range) = ranges.GetElement(range_index)
-                    && let Ok(bstr_value) = text_range.GetText(requested_length)
+                    && let Some(segment) = Self::query_text(&text_range, requested_length)
+                    && !segment.is_empty()
                 {
-                    let segment = String::from_utf16_lossy(&bstr_value);
-                    if !segment.is_empty() {
-                        if combined_selection.is_empty() {
-                            editability = Self::query_editability(element, &text_range);
-                        } else {
-                            combined_selection.push('\n');
-                        }
-                        combined_selection.push_str(&segment);
-                        visible_areas = visible_areas
-                            .zip(Self::query_visible_areas(automation, &text_range))
-                            .map(|(known_areas, further_areas)| [known_areas, further_areas].concat());
+                    if combined_selection.is_empty() {
+                        editability = Self::query_editability(element, &text_range);
+                    } else {
+                        combined_selection.push('\n');
                     }
+                    combined_selection.push_str(&segment);
+                    visible_areas = visible_areas
+                        .zip(Self::query_visible_areas(automation, &text_range))
+                        .map(|(known_areas, further_areas)| [known_areas, further_areas].concat());
                 }
             }
 
@@ -138,22 +160,39 @@ impl UiAutomationSelectionReader {
     }
 }
 
+/// Digits and a space at the start of a single line, which may include its line
+/// break. Only the application knows whether they are part of the text.
+fn find_possible_line_number(text: &str) -> Option<&str> {
+    let line = text.strip_suffix('\n').unwrap_or(text);
+    let line = line.strip_suffix('\r').unwrap_or(line);
+    let digit_count = line.bytes().take_while(u8::is_ascii_digit).count();
+    let is_possible =
+        digit_count > 0 && line[digit_count..].starts_with(' ') && !line.contains(['\r', '\n']);
+    is_possible.then(|| &line[..=digit_count])
+}
+
 impl SelectionReader for UiAutomationSelectionReader {
     fn read_selection(
         &self,
         _source_window: HWND,
-        cursor_point: PhysicalPoint,
+        gesture: SelectionGesture,
     ) -> Option<CapturedSelection> {
         unsafe {
             let automation: IUIAutomation =
                 CoCreateInstance(&CUIAutomation, None, CLSCTX_INPROC_SERVER).ok()?;
 
-            if let Ok(focused_element) = automation.GetFocusedElement()
-                && let Some(captured) = Self::extract_from_element(&automation, &focused_element)
-            {
-                return Some(captured);
+            let focused_selection = (0..FOCUSED_ELEMENT_MAX_ATTEMPTS).find_map(|_| {
+                let focused_element = automation.GetFocusedElement().ok()?;
+                Self::extract_from_element(&automation, &focused_element)
+            });
+            if focused_selection.is_some() {
+                return focused_selection;
             }
 
+            // Keys only select text where the keyboard focus is.
+            let SelectionGesture::Mouse { cursor_point, .. } = gesture else {
+                return None;
+            };
             let screen_point = POINT {
                 x: cursor_point.x,
                 y: cursor_point.y,
@@ -163,5 +202,22 @@ impl SelectionReader for UiAutomationSelectionReader {
                 .ok()
                 .and_then(|hovered_element| Self::extract_from_element(&automation, &hovered_element))
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_line_number_can_only_be_in_front_of_a_single_line() {
+        assert_eq!(find_possible_line_number("1 1.250 + %20"), Some("1 "));
+        assert_eq!(find_possible_line_number("1 1.250 + %20\r\n"), Some("1 "));
+        assert_eq!(find_possible_line_number("12 "), Some("12 "));
+        assert_eq!(find_possible_line_number("1.250 + %20"), None);
+        assert_eq!(find_possible_line_number("12"), None);
+        assert_eq!(find_possible_line_number("word"), None);
+        assert_eq!(find_possible_line_number("1 apple\r\n2 pears"), None);
+        assert_eq!(find_possible_line_number("1 apple\r\n\r\n"), None);
     }
 }

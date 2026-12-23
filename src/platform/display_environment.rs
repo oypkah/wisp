@@ -3,13 +3,14 @@
 
 use windows::Win32::Foundation::{HWND, POINT, RECT};
 use windows::Win32::Graphics::Gdi::{
-    GetMonitorInfoW, MONITOR_DEFAULTTONEAREST, MONITORINFO, MonitorFromPoint, MonitorFromWindow,
+    ClientToScreen,    GetMonitorInfoW, MONITOR_DEFAULTTONEAREST, MONITORINFO, MonitorFromPoint, MonitorFromWindow,
 };
 use windows::Win32::Storage::FileSystem::GetDriveTypeW;
 use windows::Win32::UI::HiDpi::{GetDpiForMonitor, MDT_EFFECTIVE_DPI};
 use windows::Win32::UI::WindowsAndMessaging::{
-    CURSOR_SHOWING, CURSORINFO, GA_ROOT, GWL_STYLE, GetAncestor, GetClassNameW, GetCursorInfo,
-    GetForegroundWindow, GetSystemMetrics, GetWindowLongPtrW, GetWindowRect, IDC_IBEAM, IsZoomed,
+    CURSOR_SHOWING, CURSORINFO, GA_ROOT, GUITHREADINFO, GWL_STYLE, GetAncestor, GetClassNameW,
+    GetCursorInfo, GetCursorPos, GetForegroundWindow, GetGUIThreadInfo, GetSystemMetrics,
+    GetWindowLongPtrW, GetWindowRect, GetWindowThreadProcessId, IDC_IBEAM, IsZoomed,
     LoadCursorW, SM_CXVIRTUALSCREEN, SM_CYVIRTUALSCREEN, SM_XVIRTUALSCREEN, SM_YVIRTUALSCREEN,
     WS_CAPTION, WS_THICKFRAME,
 };
@@ -81,6 +82,63 @@ pub fn query_virtual_screen_bounds() -> PhysicalRect {
             top + GetSystemMetrics(SM_CYVIRTUALSCREEN),
         )
     }
+}
+
+/// Where the bar belongs when the mouse has not selected the text: above its first
+/// visible line, or else at the text cursor, the mouse, or the middle of the window.
+pub fn query_keyboard_anchor(
+    window: HWND,
+    selected_areas: Option<&[PhysicalRect]>,
+) -> PhysicalPoint {
+    let mut window_rect = RECT::default();
+    let _ = unsafe { GetWindowRect(window, &mut window_rect) };
+    let window_bounds = convert_win32_rect(window_rect);
+    let caret = query_caret_bounds(window);
+    find_visible_area(selected_areas.unwrap_or_default(), window_bounds)
+        .or_else(|| find_visible_area(caret.as_slice(), window_bounds))
+        .map(|area| PhysicalPoint::new((area.left + area.right) / 2, area.top))
+        .or_else(|| Some(query_cursor_position()).filter(|cursor| window_bounds.contains(*cursor)))
+        .unwrap_or_else(|| {
+            PhysicalPoint::new(
+                (window_bounds.left + window_bounds.right) / 2,
+                (window_bounds.top + window_bounds.bottom) / 2,
+            )
+        })
+}
+
+/// The visible part of the first area that is not scrolled out of the window.
+fn find_visible_area(areas: &[PhysicalRect], window_bounds: PhysicalRect) -> Option<PhysicalRect> {
+    areas
+        .iter()
+        .map(|area| area.intersection(window_bounds))
+        .find(|area| area.width() > 0 && area.height() > 0)
+}
+
+/// `None` in applications that draw a text cursor of their own.
+fn query_caret_bounds(window: HWND) -> Option<PhysicalRect> {
+    let mut thread_info = GUITHREADINFO {
+        cbSize: size_of::<GUITHREADINFO>() as u32,
+        ..Default::default()
+    };
+    unsafe {
+        GetGUIThreadInfo(GetWindowThreadProcessId(window, None), &mut thread_info).ok()?;
+        let caret = thread_info.rcCaret;
+        let mut origin = POINT { x: caret.left, y: caret.top };
+        let has_caret = !thread_info.hwndCaret.is_invalid()
+            && ClientToScreen(thread_info.hwndCaret, &mut origin).as_bool();
+        has_caret.then(|| {
+            // Some applications report a text cursor without a width.
+            let width = (caret.right - caret.left).max(1);
+            let height = caret.bottom - caret.top;
+            PhysicalRect::new(origin.x, origin.y, origin.x + width, origin.y + height)
+        })
+    }
+}
+
+pub fn query_cursor_position() -> PhysicalPoint {
+    let mut cursor = POINT::default();
+    let _ = unsafe { GetCursorPos(&mut cursor) };
+    PhysicalPoint::new(cursor.x, cursor.y)
 }
 
 /// Reads the mapping kept by Windows without contacting the file server.

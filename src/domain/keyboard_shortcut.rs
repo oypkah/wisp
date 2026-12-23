@@ -89,16 +89,51 @@ impl KeyboardShortcut {
     }
 }
 
-impl Default for KeyboardShortcut {
-    /// `Win + Shift + W`
+/// What a shortcut does.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ShortcutPurpose {
+    ReadScreenText,
+    /// Opens the bar for text that is already selected.
+    OpenForSelection,
+}
+
+/// The keys the user has chosen for each purpose.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ShortcutAssignments {
+    read_screen_text: KeyboardShortcut,
+    open_for_selection: KeyboardShortcut,
+}
+
+impl ShortcutAssignments {
+    pub const fn get(self, purpose: ShortcutPurpose) -> KeyboardShortcut {
+        match purpose {
+            ShortcutPurpose::ReadScreenText => self.read_screen_text,
+            ShortcutPurpose::OpenForSelection => self.open_for_selection,
+        }
+    }
+
+    pub const fn set(&mut self, purpose: ShortcutPurpose, shortcut: KeyboardShortcut) {
+        match purpose {
+            ShortcutPurpose::ReadScreenText => self.read_screen_text = shortcut,
+            ShortcutPurpose::OpenForSelection => self.open_for_selection = shortcut,
+        }
+    }
+}
+
+impl Default for ShortcutAssignments {
+    /// `Win + Shift + W` and `Win + Shift + Q`
     fn default() -> Self {
-        Self {
+        let with_windows_and_shift = |letter: u8| KeyboardShortcut {
             modifiers: ShortcutModifiers {
                 has_windows: true,
                 has_shift: true,
                 ..ShortcutModifiers::default()
             },
-            virtual_key: u16::from(b'W'),
+            virtual_key: u16::from(letter),
+        };
+        Self {
+            read_screen_text: with_windows_and_shift(b'W'),
+            open_for_selection: with_windows_and_shift(b'Q'),
         }
     }
 }
@@ -136,7 +171,10 @@ mod tests {
             let shortcut = KeyboardShortcut::parse(text).expect("a usable shortcut");
             assert_eq!(shortcut.to_string(), text);
         }
-        assert_eq!(KeyboardShortcut::default().to_string(), "Win + Shift + W");
+        let default_shortcuts = ShortcutAssignments::default();
+        let default_text = |purpose| default_shortcuts.get(purpose).to_string();
+        assert_eq!(default_text(ShortcutPurpose::ReadScreenText), "Win + Shift + W");
+        assert_eq!(default_text(ShortcutPurpose::OpenForSelection), "Win + Shift + Q");
     }
 
     #[test]

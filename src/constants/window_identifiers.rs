@@ -47,9 +47,15 @@ pub const WM_APP_UPDATE_PROGRESS: u32 = WM_APP + 10;
 pub const WM_APP_UPDATE_STATE_CHANGED: u32 = WM_APP + 11;
 /// Posted when the download of the exchange rates has ended.
 pub const WM_APP_EXCHANGE_RATES_READY: u32 = WM_APP + 12;
+/// Posted by the keyboard hook when the keys of a selection are released.
+pub const WM_APP_KEYBOARD_SELECTION: u32 = WM_APP + 13;
+/// Posted by the settings window when the bar should react to the keyboard in
+/// another way.
+pub const WM_APP_KEYBOARD_SELECTION_MODE_CHANGED: u32 = WM_APP + 14;
 
 pub const TRAY_ICON_IDENTIFIER: u32 = 1;
 pub const SCREEN_TEXT_SHORTCUT_IDENTIFIER: i32 = 1;
+pub const SELECTION_SHORTCUT_IDENTIFIER: i32 = 2;
 /// These match the numbers in `assets/wisp.rc`.
 pub const APPLICATION_ICON_RESOURCE_ID: u16 = 1;
 pub const OPEN_HAND_CURSOR_RESOURCE_ID: u16 = 2;
@@ -62,6 +68,11 @@ pub const TASKBAR_CREATED_MESSAGE_NAME: PCWSTR = w!("TaskbarCreated");
 /// `Ctrl+Insert` as copy, which unlike `Ctrl+C` cannot interrupt a process
 /// running in an embedded terminal (e.g., the one inside VS Code).
 pub const CHROMIUM_WINDOW_CLASS: &str = "Chrome_WidgetWin_1";
+
+/// Visual Studio copies the whole line when nothing is selected and marks it
+/// with this clipboard format.
+pub const LINE_COPIED_WITHOUT_SELECTION_FORMAT: PCWSTR =
+    w!("VisualStudioEditorOperationsLineCutCopyClipboardTag");
 
 /// Window classes where simulated `Ctrl+C` fallback must never execute
 /// (e.g., terminals where `Ctrl+C` sends `SIGINT`, or desktop/shell surfaces).

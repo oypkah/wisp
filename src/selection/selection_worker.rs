@@ -9,21 +9,21 @@ use windows::Win32::System::Com::{COINIT_MULTITHREADED, CoInitializeEx, CoUninit
 use windows::Win32::UI::WindowsAndMessaging::{GetForegroundWindow, PostMessageW};
 
 use crate::constants::window_identifiers::WM_APP_SELECTION_READY;
-use crate::domain::geometry::PhysicalPoint;
 use crate::domain::selection_context::{SelectionContext, SelectionEditability};
 use crate::platform::deferred_clipboard_text::DeferredClipboardText;
-use crate::platform::display_environment::resolve_copy_shortcut_target_class;
+use crate::platform::display_environment::{
+    query_keyboard_anchor, resolve_copy_shortcut_target_class,
+};
+use crate::platform::keyboard_selection_detector::KeyboardSelectionDetector;
 use crate::platform::system_clipboard::{
     ClipboardSnapshot, EditingShortcut, send_editing_shortcut, write_clipboard_unicode_text,
 };
-use crate::selection::selection_reader::SelectionReader;
+use crate::selection::selection_reader::{SelectionGesture, SelectionReader};
 use crate::selection::stale_selection_filter::StaleSelectionFilter;
 
 pub struct ExtractionRequest {
     pub source_window_handle: isize,
-    /// Where the mouse button was pressed.
-    pub start_point: PhysicalPoint,
-    pub cursor_point: PhysicalPoint,
+    pub gesture: SelectionGesture,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -159,11 +159,25 @@ fn extract_selection(
 ) -> Option<ExtractedSelection> {
     let source_window = HWND(request.source_window_handle as *mut _);
     let target_window_handle = foreground_window_handle();
-    let captured = selection_reader.read_selection(source_window, request.cursor_point)?;
-    let gesture_points = [request.start_point, request.cursor_point];
-    if stale_selection_filter.is_stale(target_window_handle, &captured, gesture_points) {
+    let captured = selection_reader.read_selection(source_window, request.gesture)?;
+    if request.gesture == SelectionGesture::SelectionKeys
+        && !KeyboardSelectionDetector::is_selection_current()
+    {
         return None;
     }
+    let anchor_point = match request.gesture {
+        SelectionGesture::Mouse { start_point, cursor_point } => {
+            let gesture_points = [start_point, cursor_point];
+            if stale_selection_filter.is_stale(target_window_handle, &captured, gesture_points) {
+                return None;
+            }
+            cursor_point
+        }
+        SelectionGesture::Shortcut | SelectionGesture::SelectionKeys => {
+            stale_selection_filter.remember(target_window_handle, &captured);
+            query_keyboard_anchor(source_window, captured.visible_areas.as_deref())
+        }
+    };
 
     // Terminals and Explorer never receive editing shortcuts.
     let editability = if resolve_copy_shortcut_target_class(source_window).is_some() {
@@ -171,7 +185,7 @@ fn extract_selection(
     } else {
         SelectionEditability::ReadOnly
     };
-    let context = SelectionContext::try_new(captured.text, request.cursor_point)?
+    let context = SelectionContext::try_new(captured.text, anchor_point)?
         .with_editability(editability);
     Some(ExtractedSelection {
         context,
@@ -232,12 +246,17 @@ fn normalize_line_endings(text: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::domain::geometry::PhysicalPoint;
+
+    fn gesture_at(x: i32) -> SelectionGesture {
+        let point = PhysicalPoint::new(x, 0);
+        SelectionGesture::Mouse { start_point: point, cursor_point: point }
+    }
 
     fn extraction(x: i32) -> WorkerRequest {
         WorkerRequest::Extract(ExtractionRequest {
             source_window_handle: 0,
-            start_point: PhysicalPoint::new(x, 0),
-            cursor_point: PhysicalPoint::new(x, 0),
+            gesture: gesture_at(x),
         })
     }
 
@@ -254,7 +273,7 @@ mod tests {
         discard_superseded_extractions(&mut pending);
         assert_eq!(pending.len(), 2);
         assert!(matches!(pending[0], WorkerRequest::Edit { .. }));
-        assert!(matches!(&pending[1], WorkerRequest::Extract(request) if request.cursor_point.x == 2));
+        assert!(matches!(&pending[1], WorkerRequest::Extract(request) if request.gesture == gesture_at(2)));
     }
 
     #[test]

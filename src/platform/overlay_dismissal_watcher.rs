@@ -8,10 +8,6 @@ use std::sync::atomic::{AtomicIsize, Ordering};
 
 use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, WPARAM};
 use windows::Win32::UI::Accessibility::{HWINEVENTHOOK, SetWinEventHook, UnhookWinEvent};
-use windows::Win32::UI::Input::KeyboardAndMouse::{
-    VIRTUAL_KEY, VK_CONTROL, VK_LCONTROL, VK_LMENU, VK_LSHIFT, VK_LWIN, VK_MENU, VK_RCONTROL,
-    VK_RMENU, VK_RSHIFT, VK_RWIN, VK_SHIFT,
-};
 use windows::Win32::UI::WindowsAndMessaging::{
     CallNextHookEx, EVENT_SYSTEM_FOREGROUND, HHOOK, KBDLLHOOKSTRUCT, PostMessageW,
     SetWindowsHookExW, UnhookWindowsHookEx, WH_KEYBOARD_LL, WINEVENT_OUTOFCONTEXT, WM_KEYDOWN,
@@ -19,13 +15,10 @@ use windows::Win32::UI::WindowsAndMessaging::{
 };
 
 use crate::constants::window_identifiers::WM_APP_DISMISS_OVERLAY;
+use crate::platform::global_shortcuts::is_taken_key;
+use crate::platform::keyboard_state::{is_key_held, is_modifier_key};
 
 static WATCHED_OVERLAY_HWND: AtomicIsize = AtomicIsize::new(0);
-
-const MODIFIER_KEYS: [VIRTUAL_KEY; 11] = [
-    VK_SHIFT, VK_LSHIFT, VK_RSHIFT, VK_CONTROL, VK_LCONTROL, VK_RCONTROL, VK_MENU, VK_LMENU,
-    VK_RMENU, VK_LWIN, VK_RWIN,
-];
 
 pub struct OverlayDismissalWatcher {
     keyboard_hook: Option<HHOOK>,
@@ -78,12 +71,6 @@ fn request_dismissal() {
     }
 }
 
-pub fn is_modifier_key(virtual_key_code: u32) -> bool {
-    MODIFIER_KEYS
-        .iter()
-        .any(|modifier| u32::from(modifier.0) == virtual_key_code)
-}
-
 unsafe extern "system" fn dismiss_on_key_press(
     code: i32,
     wparam: WPARAM,
@@ -91,7 +78,10 @@ unsafe extern "system" fn dismiss_on_key_press(
 ) -> LRESULT {
     if code >= 0 && matches!(wparam.0 as u32, WM_KEYDOWN | WM_SYSKEYDOWN) && lparam.0 != 0 {
         let key_event = unsafe { &*(lparam.0 as *const KBDLLHOOKSTRUCT) };
-        if !is_modifier_key(key_event.vkCode) {
+        let key = key_event.vkCode;
+        // The keys that have opened the pill may still be held and repeat.
+        let is_repeated = is_key_held(key) || is_taken_key(key);
+        if !is_modifier_key(key) && !is_repeated {
             request_dismissal();
         }
     }
@@ -108,17 +98,4 @@ unsafe extern "system" fn dismiss_on_foreground_change(
     _event_time_ms: u32,
 ) {
     request_dismissal();
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn holding_a_modifier_does_not_count_as_typing() {
-        assert!(is_modifier_key(u32::from(VK_LSHIFT.0)));
-        assert!(is_modifier_key(u32::from(VK_RMENU.0)));
-        assert!(!is_modifier_key(0x1B)); // Esc
-        assert!(!is_modifier_key(0x41)); // A
-    }
 }
