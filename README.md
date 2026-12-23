@@ -64,7 +64,7 @@ https://crm.example.com/customers?number={text}
 
 ## Make it yours
 
-<img src="assets/readme/settings.gif" width="340" align="right" alt="Changing the accent color and dragging a button to another place">
+<img src="assets/readme/settings.gif" width="640" alt="Changing the accent color, adding a Wikipedia button, and dragging it to another place">
 
 Click the gear at the right end of the bar, or the Wisp icon next to the clock.
 
@@ -78,8 +78,6 @@ Click the gear at the right end of the bar, or the Wisp icon next to the clock.
 - **Language.** Wisp follows Windows and speaks Chinese (Simplified), Dutch, English, French, German, Italian, Japanese, Korean, Polish, Portuguese (Brazil), Russian, Spanish, Turkish, and Ukrainian.
 
 Right-click the icon next to the clock to update, pause, or quit Wisp.
-
-<br clear="right">
 
 ## Install
 
