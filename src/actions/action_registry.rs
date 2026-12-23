@@ -17,16 +17,15 @@ use crate::actions::translate_action::TranslateAction;
 use crate::actions::web_search_action::WebSearchAction;
 use crate::constants::action_constants::ACTION_ID_MESSAGE;
 use crate::constants::theme_palette::GLYPH_INFORMATION;
+use crate::domain::action_identifier::ActionIdentifier;
 use crate::domain::selection_context::SelectionContext;
+use crate::domain::web_button::WebButton;
 use crate::localization::ui_text::UiText;
 
-/// Matches no action.
-const MESSAGE_REGISTRY_INDEX: usize = usize::MAX;
 const NO_TOOLTIP: &str = "";
 
 #[derive(Clone, Debug)]
 pub struct EvaluatedActionItem {
-    pub registry_index: usize,
     pub descriptor: ActionDescriptor,
 }
 
@@ -34,7 +33,6 @@ impl EvaluatedActionItem {
     /// Tells the user something instead of offering an action.
     pub fn message(text: &'static str) -> Self {
         Self {
-            registry_index: MESSAGE_REGISTRY_INDEX,
             descriptor: ActionDescriptor {
                 display_label: Some(text.to_string()),
                 ..ActionDescriptor::icon_only(ACTION_ID_MESSAGE, NO_TOOLTIP, GLYPH_INFORMATION)
@@ -44,10 +42,10 @@ impl EvaluatedActionItem {
 }
 
 /// What the settings window needs to list an action.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ActionSummary {
-    pub identifier: &'static str,
-    pub label: &'static str,
+    pub identifier: ActionIdentifier,
+    pub label: String,
     pub glyph: char,
 }
 
@@ -91,26 +89,43 @@ impl ActionRegistry {
         }
     }
 
+    fn all_actions<'a>(
+        &'a self,
+        web_buttons: &'a [WebButton],
+    ) -> impl Iterator<Item = &'a dyn SelectionAction> {
+        let added_actions = web_buttons.iter().map(|button| button as &dyn SelectionAction);
+        self.registered_actions.iter().map(Box::as_ref).chain(added_actions)
+    }
+
     /// Actions missing from `action_order` keep their default order at the end.
-    fn ordered_actions(&self, action_order: &[String]) -> Vec<(usize, &dyn SelectionAction)> {
-        let mut actions: Vec<(usize, &dyn SelectionAction)> =
-            self.registered_actions.iter().map(Box::as_ref).enumerate().collect();
-        actions.sort_by_key(|(_, action)| {
+    fn ordered_actions<'a>(
+        &'a self,
+        web_buttons: &'a [WebButton],
+        action_order: &[String],
+    ) -> Vec<&'a dyn SelectionAction> {
+        let mut actions: Vec<&dyn SelectionAction> = self.all_actions(web_buttons).collect();
+        actions.sort_by_cached_key(|action| {
+            let identifier = action.identifier().to_string();
             action_order
                 .iter()
-                .position(|identifier| identifier == action.identifier())
+                .position(|ordered| *ordered == identifier)
                 .unwrap_or(action_order.len())
         });
         actions
     }
 
-    pub fn action_summaries(&self, text: &UiText, action_order: &[String]) -> Vec<ActionSummary> {
-        self.ordered_actions(action_order)
+    pub fn action_summaries(
+        &self,
+        text: &UiText,
+        web_buttons: &[WebButton],
+        action_order: &[String],
+    ) -> Vec<ActionSummary> {
+        self.ordered_actions(web_buttons, action_order)
             .into_iter()
-            .filter(|(_, action)| !action.is_permanent())
-            .map(|(_, action)| ActionSummary {
+            .filter(|action| !action.is_permanent())
+            .map(|action| ActionSummary {
                 identifier: action.identifier(),
-                label: action.settings_label(text),
+                label: action.settings_label(text).to_string(),
                 glyph: action.settings_glyph(),
             })
             .collect()
@@ -120,22 +135,20 @@ impl ActionRegistry {
         &self,
         context: &SelectionContext,
         environment: &ActionEnvironment,
+        web_buttons: &[WebButton],
         action_order: &[String],
-        is_action_enabled: impl Fn(&str) -> bool,
+        is_action_enabled: impl Fn(ActionIdentifier) -> bool,
     ) -> Vec<EvaluatedActionItem> {
         let mut items: Vec<EvaluatedActionItem> = Vec::new();
         let mut permanent_items = Vec::new();
         let mut is_previous_contextual = None;
 
-        for (index, action) in self.ordered_actions(action_order) {
+        for action in self.ordered_actions(web_buttons, action_order) {
             if !action.is_permanent() && !is_action_enabled(action.identifier()) {
                 continue;
             }
             if let Some(descriptor) = action.evaluate(context, environment) {
-                let evaluated_item = EvaluatedActionItem {
-                    registry_index: index,
-                    descriptor,
-                };
+                let evaluated_item = EvaluatedActionItem { descriptor };
                 if action.is_permanent() {
                     permanent_items.push(evaluated_item);
                     continue;
@@ -159,14 +172,15 @@ impl ActionRegistry {
         items
     }
 
-    pub fn execute_by_registry_index(
+    pub fn execute(
         &self,
-        registry_index: usize,
+        identifier: ActionIdentifier,
+        web_buttons: &[WebButton],
         context: &SelectionContext,
         environment: &ActionEnvironment,
     ) -> ActionEffect {
-        self.registered_actions
-            .get(registry_index)
+        self.all_actions(web_buttons)
+            .find(|action| action.identifier() == identifier)
             .map_or(ActionEffect::None, |action| action.execute(context, environment))
     }
 }
@@ -180,6 +194,7 @@ mod tests {
     };
     use crate::domain::selection_context::SelectionEditability;
     use crate::domain::geometry::PhysicalPoint;
+    use crate::domain::web_button::{WebButtonTarget, WebSite};
     use crate::localization::english::ENGLISH;
     use crate::localization::turkish::TURKISH;
 
@@ -193,7 +208,7 @@ mod tests {
         let context = SelectionContext::try_new("100 + 25".to_string(), PhysicalPoint::new(0, 0))
             .expect("valid selection");
 
-        let items = registry.evaluate_for_selection(&context, &environment(), &[], |_| true);
+        let items = registry.evaluate_for_selection(&context, &environment(), &[], &[], |_| true);
         assert_eq!(items[0].descriptor.action_identifier, ACTION_ID_MATH_EVALUATION);
         assert!(items[0].descriptor.show_trailing_separator);
         assert!(
@@ -215,19 +230,19 @@ mod tests {
         registry.register(Box::new(CopyTextAction));
         let context = SelectionContext::try_new("hello".to_string(), PhysicalPoint::new(0, 0))
             .expect("valid selection");
-        let items = registry.evaluate_for_selection(&context, &environment(), &[], |_| true);
+        let items = registry.evaluate_for_selection(&context, &environment(), &[], &[], |_| true);
         assert_eq!(items.len(), 1);
     }
 
     fn identifiers_for(
         editability: SelectionEditability,
-        is_enabled: impl Fn(&str) -> bool,
-    ) -> Vec<&'static str> {
+        is_enabled: impl Fn(ActionIdentifier) -> bool,
+    ) -> Vec<ActionIdentifier> {
         let context = SelectionContext::try_new("100 + 25".to_string(), PhysicalPoint::new(0, 0))
             .expect("valid selection")
             .with_editability(editability);
         ActionRegistry::with_default_actions()
-            .evaluate_for_selection(&context, &environment(), &[], is_enabled)
+            .evaluate_for_selection(&context, &environment(), &[], &[], is_enabled)
             .iter()
             .map(|item| item.descriptor.action_identifier)
             .collect()
@@ -263,7 +278,7 @@ mod tests {
         }
         assert!(
             ActionRegistry::with_default_actions()
-                .action_summaries(&ENGLISH, &[])
+                .action_summaries(&ENGLISH, &[], &[])
                 .iter()
                 .all(|summary| summary.identifier != ACTION_ID_OPEN_SETTINGS)
         );
@@ -279,10 +294,14 @@ mod tests {
         let registry = ActionRegistry::with_default_actions();
         let context = SelectionContext::try_new("100 + 25".to_string(), PhysicalPoint::new(0, 0))
             .expect("valid selection");
-        let order = [ACTION_ID_COPY_TEXT, "removed_action", ACTION_ID_MATH_EVALUATION]
-            .map(str::to_string);
+        let order = [
+            ACTION_ID_COPY_TEXT,
+            ActionIdentifier::BuiltIn("removed_action"),
+            ACTION_ID_MATH_EVALUATION,
+        ]
+        .map(|identifier| identifier.to_string());
 
-        let items = registry.evaluate_for_selection(&context, &environment(), &order, |_| true);
+        let items = registry.evaluate_for_selection(&context, &environment(), &[], &order, |_| true);
         assert_eq!(items[0].descriptor.action_identifier, ACTION_ID_COPY_TEXT);
         assert_eq!(items[1].descriptor.action_identifier, ACTION_ID_MATH_EVALUATION);
         assert!(items[0].descriptor.show_trailing_separator);
@@ -291,10 +310,41 @@ mod tests {
         let last_item = items.last().expect("settings button");
         assert_eq!(last_item.descriptor.action_identifier, ACTION_ID_OPEN_SETTINGS);
 
-        let summaries = registry.action_summaries(&ENGLISH, &order);
+        let summaries = registry.action_summaries(&ENGLISH, &[], &order);
         assert_eq!(summaries[0].identifier, ACTION_ID_COPY_TEXT);
         assert_eq!(summaries[1].identifier, ACTION_ID_MATH_EVALUATION);
-        assert_eq!(summaries.len(), registry.action_summaries(&ENGLISH, &[]).len());
+        assert_eq!(summaries.len(), registry.action_summaries(&ENGLISH, &[], &[]).len());
+    }
+
+    #[test]
+    fn added_buttons_follow_the_order_and_open_their_page() {
+        let registry = ActionRegistry::with_default_actions();
+        let web_buttons =
+            [WebButton { number: 4, target: WebButtonTarget::Site(WebSite::YouTube) }];
+        let identifier = web_buttons[0].identifier();
+        let context = SelectionContext::try_new("a song".to_string(), PhysicalPoint::new(0, 0))
+            .expect("valid selection");
+        let identifiers_in = |order: &[String]| -> Vec<ActionIdentifier> {
+            registry
+                .evaluate_for_selection(&context, &environment(), &web_buttons, order, |_| true)
+                .iter()
+                .map(|item| item.descriptor.action_identifier)
+                .collect()
+        };
+        let default_order = identifiers_in(&[]);
+        assert_eq!(default_order[default_order.len() - 2..], [identifier, ACTION_ID_OPEN_SETTINGS]);
+        assert_eq!(identifiers_in(&["web_button_4".to_string()])[0], identifier);
+        assert_eq!(
+            registry.execute(identifier, &web_buttons, &context, &environment()),
+            ActionEffect::OpenUrl(
+                "https://www.youtube.com/results?search_query=a%20song".to_string()
+            )
+        );
+        // The button may be removed while the bar is open.
+        assert_eq!(
+            registry.execute(identifier, &[], &context, &environment()),
+            ActionEffect::None
+        );
     }
 
     #[test]
@@ -304,7 +354,7 @@ mod tests {
         let registry = ActionRegistry::with_default_actions();
         for text in [&ENGLISH, &TURKISH] {
             let environment = ActionEnvironment::with_text(text);
-            let items = registry.evaluate_for_selection(&context, &environment, &[], |_| true);
+            let items = registry.evaluate_for_selection(&context, &environment, &[], &[], |_| true);
             assert_eq!(items[0].descriptor.tooltip, text.tooltip_cut);
         }
     }
@@ -318,7 +368,12 @@ mod tests {
         };
         let registry = ActionRegistry::with_default_actions();
         let effect_for = |editability| {
-            registry.execute_by_registry_index(0, &context(editability), &environment())
+            registry.execute(
+                ACTION_ID_MATH_EVALUATION,
+                &[],
+                &context(editability),
+                &environment(),
+            )
         };
         assert_eq!(
             effect_for(SelectionEditability::Editable),

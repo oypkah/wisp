@@ -14,7 +14,7 @@
 
 </div>
 
-Wisp opens a small frosted-glass bar above the text you select with the mouse. Its buttons depend on what you selected: a calculation gets its result, a color gets a preview, a link can be opened. It is inspired by [PopClip](https://www.popclip.app/) on macOS.
+Wisp opens a small frosted-glass bar above the text you select with the mouse. Its buttons depend on what you selected: a calculation gets its result, a color gets a preview, a link can be opened. You can add buttons of your own too. It is inspired by [PopClip](https://www.popclip.app/) on macOS.
 
 - **Light.** One file of less than a megabyte that uses no CPU while you are not using it.
 - **Private.** No account and no telemetry. Wisp itself goes online only to look for a new version, and you can turn that off.
@@ -22,7 +22,7 @@ Wisp opens a small frosted-glass bar above the text you select with the mouse. I
 
 ## Contents
 
-[What it does](#what-it-does) · [Text you cannot select](#text-you-cannot-select) · [Make it yours](#make-it-yours) · [Install](#install) · [What goes online](#what-goes-online) · [Questions](#questions) · [Contributing](#contributing) · [License](#license)
+[What it does](#what-it-does) · [Text you cannot select](#text-you-cannot-select) · [Your own buttons](#your-own-buttons) · [Make it yours](#make-it-yours) · [Install](#install) · [What goes online](#what-goes-online) · [Questions](#questions) · [Contributing](#contributing) · [License](#license)
 
 ## What it does
 
@@ -40,6 +40,7 @@ If the text cannot be edited, the result is copied instead. There are buttons fo
 | Translate with Google | For text with letters. It translates into the language of Wisp |
 | Ask ChatGPT, Gemini, or Claude | For any text. You choose one of them in the settings |
 | Open link | For web addresses |
+| Open map | For coordinates such as `41.0082, 28.9784` or `41°00'29.5"N 28°58'42.2"E` |
 | Show in File Explorer | For file and folder paths |
 
 ## Text you cannot select
@@ -48,13 +49,26 @@ If the text cannot be edited, the result is copied instead. There are buttons fo
 
 Press <kbd>Win</kbd> + <kbd>Shift</kbd> + <kbd>W</kbd> and frame a part of the screen, such as a picture, a video, or an error message. Wisp reads the text in it and opens the same bar. This works offline, for the languages installed in Windows. You can change the shortcut in the settings.
 
+## Your own buttons
+
+Open **Buttons** in the settings and click **Add button** to put more buttons on the bar.
+
+- **Pick one from the list.** YouTube, Spotify, Google Maps, Wikipedia, Amazon, GitHub, or parcel tracking, which appears only for text that looks like a tracking number. In Turkish, there are Trendyol and Hepsiburada as well.
+- **Or make your own.** Give it a name and the address of a page, and write `{text}` where the selected text belongs. This works for any site that has its search in the address, such as a shop, a dictionary, or a system at work.
+
+For example, this button looks up a customer, and you can let it appear for numbers only:
+
+```
+https://crm.example.com/customers?number={text}
+```
+
 ## Make it yours
 
 <img src="assets/readme/settings.gif" width="340" align="right" alt="Changing the accent color and dragging a button to another place">
 
 Click the gear at the right end of the bar, or the Wisp icon next to the clock.
 
-- **Buttons.** Turn them on or off, and drag them into the order you like.
+- **Buttons.** Turn them on or off, drag them into the order you like, and [add your own](#your-own-buttons).
 - **AI assistant.** ChatGPT, Gemini, or Claude.
 - **Theme.** Light, dark, or the same as Windows.
 - **Accent color.** The one in Windows, one of the suggested colors, or your own.
@@ -106,6 +120,8 @@ These buttons open your browser, and only when you click them:
 | Ask ChatGPT or Claude | The selected text, which opens in a new chat. ChatGPT sends it right away if you are not signed in |
 | Copy and open Gemini | Nothing. Wisp copies the text and you paste it yourself |
 | Open link | The selected address |
+| Open map | The selected coordinates, for Google Maps |
+| Buttons you have added | The selected text, for the site of that button |
 
 <details>
 <summary><b>How does Wisp read the selected text?</b></summary>

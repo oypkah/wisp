@@ -1,5 +1,7 @@
 //! Color palette, typography settings, and Segoe Fluent Icon codepoints.
 
+use std::ops::RangeInclusive;
+
 use windows::core::{PCWSTR, w};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -92,16 +94,23 @@ pub const LIGHT_THEME: ThemeColors = ThemeColors {
 pub const DARK_TEXT_ON_ACCENT: RgbaColor = RgbaColor::new(0x14, 0x15, 0x18, 0xFF);
 pub const LIGHT_TEXT_ON_ACCENT: RgbaColor = RgbaColor::new(0xFF, 0xFF, 0xFF, 0xFF);
 
-/// Accent colors offered in the settings: the yellow of the application icon,
-/// teal, blue, purple, pink, orange, green.
+pub const ACCENT_YELLOW: RgbaColor = RgbaColor::new(0xFF, 0xD1, 0x66, 0xFF);
+pub const ACCENT_TEAL: RgbaColor = RgbaColor::new(0x5C, 0xE1, 0xE6, 0xFF);
+pub const ACCENT_BLUE: RgbaColor = RgbaColor::new(0x3B, 0x82, 0xF6, 0xFF);
+pub const ACCENT_PURPLE: RgbaColor = RgbaColor::new(0x9B, 0x6D, 0xF2, 0xFF);
+pub const ACCENT_PINK: RgbaColor = RgbaColor::new(0xEC, 0x4F, 0x9A, 0xFF);
+pub const ACCENT_ORANGE: RgbaColor = RgbaColor::new(0xF5, 0x8A, 0x1F, 0xFF);
+pub const ACCENT_GREEN: RgbaColor = RgbaColor::new(0x2F, 0xB3, 0x6A, 0xFF);
+
+/// Offered in the settings, starting with the color of the application icon.
 pub const ACCENT_PRESETS: [RgbaColor; 7] = [
-    RgbaColor::new(0xFF, 0xD1, 0x66, 0xFF),
-    RgbaColor::new(0x5C, 0xE1, 0xE6, 0xFF),
-    RgbaColor::new(0x3B, 0x82, 0xF6, 0xFF),
-    RgbaColor::new(0x9B, 0x6D, 0xF2, 0xFF),
-    RgbaColor::new(0xEC, 0x4F, 0x9A, 0xFF),
-    RgbaColor::new(0xF5, 0x8A, 0x1F, 0xFF),
-    RgbaColor::new(0x2F, 0xB3, 0x6A, 0xFF),
+    ACCENT_YELLOW,
+    ACCENT_TEAL,
+    ACCENT_BLUE,
+    ACCENT_PURPLE,
+    ACCENT_PINK,
+    ACCENT_ORANGE,
+    ACCENT_GREEN,
 ];
 
 pub const PILL_BORDER_STROKE_WIDTH_DIP: f32 = 1.0;
@@ -109,6 +118,8 @@ pub const PILL_BORDER_STROKE_WIDTH_DIP: f32 = 1.0;
 /// Typography families and sizes.
 pub const UI_TEXT_FONT_FAMILY: PCWSTR = w!("Segoe UI Variable Text");
 pub const ICON_FONT_FAMILY: PCWSTR = w!("Segoe Fluent Icons");
+/// The private use area of Unicode, where icon fonts keep their icons.
+pub const ICON_FONT_CHARACTERS: RangeInclusive<char> = '\u{E000}'..='\u{F8FF}';
 
 pub const ACTION_LABEL_FONT_SIZE_DIP: f32 = 12.5;
 pub const ACTION_ICON_FONT_SIZE_DIP: f32 = 15.0;
@@ -130,10 +141,19 @@ pub const GLYPH_CLEAN_WHITESPACE: char = '\u{E75C}';
 pub const GLYPH_COLOR: char = '\u{E790}';
 pub const GLYPH_REMOVE: char = '\u{E711}';
 pub const GLYPH_ADD: char = '\u{E710}';
+pub const GLYPH_CHECK_MARK: char = '\u{E73E}';
 pub const GLYPH_CHEVRON_DOWN: char = '\u{E70D}';
 pub const GLYPH_APPLICATION: char = '\u{ECAA}';
 pub const GLYPH_SETTINGS: char = '\u{E713}';
+pub const GLYPH_BUTTON_LIST: char = '\u{E8FD}';
 pub const GLYPH_INFORMATION: char = '\u{E946}';
+pub const GLYPH_EDIT: char = '\u{E70F}';
+pub const GLYPH_VIDEO: char = '\u{E714}';
+pub const GLYPH_MUSIC: char = '\u{E8D6}';
+pub const GLYPH_MAP_PIN: char = '\u{E707}';
+pub const GLYPH_DICTIONARY: char = '\u{E82D}';
+pub const GLYPH_SOURCE_CODE: char = '\u{E943}';
+pub const GLYPH_PACKAGE: char = '\u{E7B8}';
 
 /// The small landscape in the welcome window, which looks the same in every theme.
 pub const PICTURE_SKY: RgbaColor = RgbaColor::new(0xBF, 0xE1, 0xF6, 0xFF);

@@ -83,6 +83,7 @@ fn write_atomically(file_path: &Path, contents: &str) -> std::io::Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::domain::action_identifier::ActionIdentifier;
 
     #[test]
     fn changes_are_saved_and_loaded_again() {
@@ -92,7 +93,7 @@ mod tests {
         let store = SettingsStore::load(Some(file_path.clone()));
         assert_eq!(*store.current(), UserSettings::default());
         store.update(|settings| settings.exclude_application("KeePass.exe"));
-        store.update(|settings| settings.toggle_action("cut_text"));
+        store.update(|settings| settings.toggle_action(ActionIdentifier::BuiltIn("cut_text")));
 
         let reloaded = SettingsStore::load(Some(file_path));
         let is_equal = *reloaded.current() == *store.current();

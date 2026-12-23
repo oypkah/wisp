@@ -8,6 +8,7 @@ use crate::constants::action_constants::{
     ACTION_ID_COLOR_PREVIEW, HEX_COLOR_PREFIX, RGB_FUNCTION_PREFIX, RGBA_FUNCTION_PREFIX,
 };
 use crate::constants::theme_palette::{GLYPH_COLOR, RgbaColor};
+use crate::domain::action_identifier::ActionIdentifier;
 use crate::domain::selection_context::SelectionContext;
 use crate::localization::ui_text::UiText;
 
@@ -83,7 +84,7 @@ impl ColorPreviewAction {
 }
 
 impl SelectionAction for ColorPreviewAction {
-    fn identifier(&self) -> &'static str {
+    fn identifier(&self) -> ActionIdentifier {
         ACTION_ID_COLOR_PREVIEW
     }
 

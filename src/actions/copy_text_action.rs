@@ -5,13 +5,14 @@ use crate::actions::selection_action::{
 };
 use crate::constants::action_constants::ACTION_ID_COPY_TEXT;
 use crate::constants::theme_palette::GLYPH_COPY;
+use crate::domain::action_identifier::ActionIdentifier;
 use crate::domain::selection_context::SelectionContext;
 use crate::localization::ui_text::UiText;
 
 pub struct CopyTextAction;
 
 impl SelectionAction for CopyTextAction {
-    fn identifier(&self) -> &'static str {
+    fn identifier(&self) -> ActionIdentifier {
         ACTION_ID_COPY_TEXT
     }
 

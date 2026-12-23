@@ -10,6 +10,8 @@ pub const TOOLTIP_WINDOW_CLASS_NAME: PCWSTR = w!("WispTooltipWindowClass");
 pub const OVERLAY_WINDOW_TITLE: PCWSTR = w!("Wisp");
 pub const SETTINGS_WINDOW_CLASS_NAME: PCWSTR = w!("WispSettingsWindowClass");
 pub const WELCOME_WINDOW_CLASS_NAME: PCWSTR = w!("WispWelcomeWindowClass");
+pub const BUTTON_EDITOR_WINDOW_CLASS_NAME: PCWSTR = w!("WispButtonEditorWindowClass");
+pub const POPUP_MENU_WINDOW_CLASS_NAME: PCWSTR = w!("WispPopupMenuWindowClass");
 pub const REGION_SELECTOR_WINDOW_CLASS_NAME: PCWSTR = w!("WispRegionSelectorWindowClass");
 pub const DEFERRED_CLIPBOARD_WINDOW_CLASS_NAME: PCWSTR = w!("WispDeferredClipboardWindowClass");
 /// Clipboard managers and the clipboard history of Windows skip such contents.

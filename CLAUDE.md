@@ -32,7 +32,15 @@ cargo test -- --ignored                          # uses the real clipboard and d
 4. `ActionRegistry` evaluates the enabled `SelectionAction`s against the `SelectionContext`, and the pill opens. `OverlayDismissalWatcher` holds the keyboard and window hooks only while it is visible.
 5. A clicked action returns an `ActionEffect` and never touches another application itself. The pill closes first; then copying and opening run on the UI thread, while cutting, pasting, and replacing run on `SelectionWorker`, and only if the recorded window is still active.
 
-To add a button, implement `SelectionAction` in `src/actions/` and register it in `ActionRegistry::with_default_actions`. The settings window lists it automatically.
+### Buttons the user adds
+
+- A `WebButton` opens a web page for the selected text. It is either a `WebSite` from the built-in list or a `CustomPage` with an address the user has typed.
+- They live in the settings instead of in `ActionRegistry`, which takes them as a parameter and treats them like its own actions. `ActionIdentifier` names both kinds.
+- `complete_address` allows only `http` and `https`, because other schemes can start programs. The selected text is always percent-encoded.
+- An address contains `{text}` in the settings file. The dialog shows and accepts the word in `UiText::selection_placeholder` instead.
+- An icon outside the private use area of Unicode is drawn as a letter, so a button without an icon shows the first letter of its name.
+
+To add a built-in button, implement `SelectionAction` in `src/actions/` and register it in `ActionRegistry::with_default_actions`. The settings window lists it automatically.
 
 ### Reading text from the screen
 
@@ -53,8 +61,10 @@ To add a button, implement `SelectionAction` in `src/actions/` and register it i
 
 - `BubbleShape` is the single source for the outline, clickable region, and entrance animation of the pill and its tooltip.
 - `Direct2dCanvas` draws in device-independent pixels onto both the composition surfaces and the settings window. `LogicalRect` and `PhysicalRect` are separate types so that DPI mistakes fail to compile.
+- The settings window shows one `SettingsPage` at a time. `SettingsLayout::build` places the elements of that page and the list of pages, which does not scroll, so `visible_bounds` and `content_point` convert between the layout and the window.
 - Colors come from `resolve_theme_colors`, called each time a window is drawn. It combines the theme with the accent color, which follows Windows by default, and lightens or darkens the accent until text in that color is readable.
-- Menus and dialogs run their own message loops, so window procedures can be re-entered. The overlay guards against this with `IS_DISPATCHING_MESSAGE`, the settings window with `try_borrow_mut`.
+- `show_popup_menu` draws every menu, also the one of the tray icon, because the menus of Windows stay light in the dark theme.
+- Menus and dialogs block in `run_modal_loop`, so window procedures can be re-entered. The overlay guards against this with `IS_DISPATCHING_MESSAGE`, the settings window with `try_borrow_mut`.
 
 ### Interface languages
 

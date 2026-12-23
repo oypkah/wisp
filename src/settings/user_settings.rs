@@ -6,8 +6,10 @@
 use std::collections::BTreeSet;
 
 use crate::constants::theme_palette::RgbaColor;
+use crate::domain::action_identifier::ActionIdentifier;
 use crate::domain::ai_assistant::AiAssistant;
 use crate::domain::keyboard_shortcut::KeyboardShortcut;
+use crate::domain::web_button::{WebButton, WebButtonTarget};
 use crate::localization::ui_language::{LanguagePreference, UiLanguage};
 
 const KEY_LANGUAGE: &str = "language";
@@ -24,6 +26,7 @@ const VALUE_FALSE: &str = "false";
 const KEY_ACTION_ORDER: &str = "action_order";
 const ACTION_ORDER_SEPARATOR: &str = ",";
 const KEY_DISABLED_ACTION: &str = "disabled_action";
+const KEY_WEB_BUTTON: &str = "web_button";
 const KEY_EXCLUDED_APPLICATION: &str = "excluded_application";
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -76,6 +79,8 @@ pub struct UserSettings {
     /// Identifiers in the order chosen by the user; empty for the default order.
     pub action_order: Vec<String>,
     disabled_actions: BTreeSet<String>,
+    /// The buttons the user has added, each with its own number.
+    web_buttons: Vec<WebButton>,
     excluded_applications: Vec<String>,
 }
 
@@ -112,6 +117,13 @@ impl UserSettings {
                 }
                 KEY_DISABLED_ACTION => {
                     settings.disabled_actions.insert(value.to_string());
+                }
+                KEY_WEB_BUTTON => {
+                    if let Some(button) = WebButton::parse(value)
+                        && settings.web_button(button.number).is_none()
+                    {
+                        settings.web_buttons.push(button);
+                    }
                 }
                 KEY_EXCLUDED_APPLICATION => settings.exclude_application(value),
                 _ => {}
@@ -155,6 +167,11 @@ impl UserSettings {
                 .map(|identifier| format!("{KEY_DISABLED_ACTION}={identifier}")),
         );
         lines.extend(
+            self.web_buttons
+                .iter()
+                .map(|button| format!("{KEY_WEB_BUTTON}={}", button.serialize())),
+        );
+        lines.extend(
             self.excluded_applications
                 .iter()
                 .map(|name| format!("{KEY_EXCLUDED_APPLICATION}={name}")),
@@ -162,14 +179,43 @@ impl UserSettings {
         lines.join("\n") + "\n"
     }
 
-    pub fn is_action_enabled(&self, identifier: &str) -> bool {
-        !self.disabled_actions.contains(identifier)
+    pub fn is_action_enabled(&self, identifier: ActionIdentifier) -> bool {
+        !self.disabled_actions.contains(&identifier.to_string())
     }
 
-    pub fn toggle_action(&mut self, identifier: &str) {
-        if !self.disabled_actions.remove(identifier) {
-            self.disabled_actions.insert(identifier.to_string());
+    pub fn toggle_action(&mut self, identifier: ActionIdentifier) {
+        let name = identifier.to_string();
+        if !self.disabled_actions.remove(&name) {
+            self.disabled_actions.insert(name);
         }
+    }
+
+    pub fn web_buttons(&self) -> &[WebButton] {
+        &self.web_buttons
+    }
+
+    pub fn web_button(&self, number: u32) -> Option<&WebButton> {
+        self.web_buttons.iter().find(|button| button.number == number)
+    }
+
+    pub fn add_web_button(&mut self, target: WebButtonTarget) {
+        let highest_number = self.web_buttons.iter().map(|button| button.number).max();
+        let number = highest_number.unwrap_or_default().saturating_add(1);
+        self.web_buttons.push(WebButton { number, target });
+    }
+
+    pub fn change_web_button(&mut self, number: u32, target: WebButtonTarget) {
+        if let Some(button) = self.web_buttons.iter_mut().find(|button| button.number == number) {
+            button.target = target;
+        }
+    }
+
+    /// Forgets its place and state too, because a later button can get its number.
+    pub fn remove_web_button(&mut self, number: u32) {
+        let identifier = ActionIdentifier::WebButton(number).to_string();
+        self.web_buttons.retain(|button| button.number != number);
+        self.action_order.retain(|ordered| *ordered != identifier);
+        self.disabled_actions.remove(&identifier);
     }
 
     /// Executable file names such as `KeePass.exe`.
@@ -200,6 +246,7 @@ impl UserSettings {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::domain::web_button::{ButtonCondition, CustomPage, WebSite};
 
     #[test]
     fn settings_survive_a_round_trip() {
@@ -215,7 +262,10 @@ mod tests {
             action_order: vec!["copy_text".to_string(), "cut_text".to_string()],
             ..UserSettings::default()
         };
-        settings.toggle_action("web_search");
+        settings.toggle_action(ActionIdentifier::BuiltIn("web_search"));
+        settings.add_web_button(WebButtonTarget::Site(WebSite::YouTube));
+        let page = CustomPage::try_new("Müşteri = 1", "a.com/?q={text}", ButtonCondition::Numbers);
+        settings.add_web_button(WebButtonTarget::Custom(page.expect("a page")));
         settings.exclude_application("KeePass.exe");
         settings.exclude_application("Café=Tool.exe");
         assert_eq!(UserSettings::parse(&settings.serialize()), settings);
@@ -230,10 +280,27 @@ mod tests {
     #[test]
     fn toggling_an_action_twice_turns_it_back_on() {
         let mut settings = UserSettings::default();
-        settings.toggle_action("copy_text");
-        assert!(!settings.is_action_enabled("copy_text"));
-        settings.toggle_action("copy_text");
-        assert!(settings.is_action_enabled("copy_text"));
+        let copy_text = ActionIdentifier::BuiltIn("copy_text");
+        settings.toggle_action(copy_text);
+        assert!(!settings.is_action_enabled(copy_text));
+        settings.toggle_action(copy_text);
+        assert!(settings.is_action_enabled(copy_text));
+    }
+
+    #[test]
+    fn a_new_button_does_not_inherit_the_state_of_a_removed_one() {
+        let mut settings = UserSettings::default();
+        settings.add_web_button(WebButtonTarget::Site(WebSite::YouTube));
+        settings.add_web_button(WebButtonTarget::Site(WebSite::GitHub));
+        let identifier = settings.web_buttons()[1].identifier();
+        settings.toggle_action(identifier);
+        settings.action_order = vec![identifier.to_string(), "copy_text".to_string()];
+
+        settings.remove_web_button(2);
+        settings.add_web_button(WebButtonTarget::Site(WebSite::Spotify));
+        assert_eq!(settings.web_buttons()[1].identifier(), identifier);
+        assert!(settings.is_action_enabled(identifier));
+        assert_eq!(settings.action_order, ["copy_text"]);
     }
 
     #[test]

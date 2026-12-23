@@ -6,6 +6,7 @@ use crate::actions::selection_action::{
 use crate::constants::action_constants::{ACTION_ID_WEB_SEARCH, DEFAULT_WEB_SEARCH_URL_PREFIX};
 use crate::constants::layout_metrics::MAXIMUM_WEB_SEARCH_QUERY_CHARACTER_COUNT;
 use crate::constants::theme_palette::GLYPH_WEB_SEARCH;
+use crate::domain::action_identifier::ActionIdentifier;
 use crate::domain::selection_context::SelectionContext;
 use crate::domain::url_encoding::percent_encode_query;
 use crate::localization::ui_text::UiText;
@@ -25,7 +26,7 @@ impl WebSearchAction {
 }
 
 impl SelectionAction for WebSearchAction {
-    fn identifier(&self) -> &'static str {
+    fn identifier(&self) -> ActionIdentifier {
         ACTION_ID_WEB_SEARCH
     }
 

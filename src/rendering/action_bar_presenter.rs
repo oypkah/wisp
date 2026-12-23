@@ -21,7 +21,6 @@ use crate::rendering::graphics_device::DrawingFactories;
 #[derive(Clone, Debug)]
 pub struct ActionButtonSlot {
     pub slot_index: usize,
-    pub registry_index: usize,
     pub bounds_dip: LogicalRect,
     pub measured_label_width_dip: f32,
     pub separator_x_dip: Option<f32>,
@@ -46,7 +45,28 @@ impl ActionBarLayout {
 pub struct ActionBarPresenter;
 
 impl ActionBarPresenter {
+    /// Leaves out buttons that do not fit, but never the last one, which opens
+    /// the settings to change that.
     pub fn compute_layout(
+        factories: &DrawingFactories,
+        evaluated_actions: &mut Vec<EvaluatedActionItem>,
+    ) -> ActionBarLayout {
+        loop {
+            let layout = Self::place_buttons(factories, evaluated_actions);
+            let Some(next_to_last) = evaluated_actions.len().checked_sub(2) else {
+                return layout;
+            };
+            if layout.pill_width_dip <= OVERLAY_CANVAS_MAX_WIDTH_DIP {
+                return layout;
+            }
+            evaluated_actions.remove(next_to_last);
+            if let Some(index) = next_to_last.checked_sub(1) {
+                evaluated_actions[index].descriptor.show_trailing_separator = true;
+            }
+        }
+    }
+
+    fn place_buttons(
         factories: &DrawingFactories,
         evaluated_actions: &[EvaluatedActionItem],
     ) -> ActionBarLayout {
@@ -84,13 +104,6 @@ impl ActionBarPresenter {
                 ACTION_ICON_ONLY_WIDTH_DIP
             };
 
-            if !slots.is_empty()
-                && (cursor_x_dip + button_width_dip + PILL_HORIZONTAL_PADDING_DIP)
-                    > OVERLAY_CANVAS_MAX_WIDTH_DIP
-            {
-                break;
-            }
-
             let bounds_dip = LogicalRect::new(
                 cursor_x_dip,
                 PILL_VERTICAL_PADDING_DIP,
@@ -114,7 +127,6 @@ impl ActionBarPresenter {
 
             slots.push(ActionButtonSlot {
                 slot_index,
-                registry_index: item.registry_index,
                 bounds_dip,
                 measured_label_width_dip: measured_label_width,
                 separator_x_dip,

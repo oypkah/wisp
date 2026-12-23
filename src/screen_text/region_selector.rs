@@ -14,12 +14,11 @@ use windows::Win32::UI::Input::KeyboardAndMouse::{
     ReleaseCapture, SetCapture, VIRTUAL_KEY, VK_ESCAPE,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
-    CreateWindowExW, DefWindowProcW, DestroyWindow, DispatchMessageW, GWLP_USERDATA,
-    GetForegroundWindow, GetMessageW, GetWindowLongPtrW, IDC_CROSS, IsWindowVisible, LoadCursorW,
-    MSG, PostMessageW, PostQuitMessage, RegisterClassExW, SW_SHOW, SetForegroundWindow,
-    SetWindowLongPtrW, ShowWindow, TranslateMessage, WA_INACTIVE, WM_ACTIVATE, WM_CLOSE,
+    CreateWindowExW, DefWindowProcW, DestroyWindow, GWLP_USERDATA, GetForegroundWindow,
+    GetWindowLongPtrW, IDC_CROSS, IsWindowVisible, LoadCursorW, RegisterClassExW, SW_SHOW,
+    SetForegroundWindow, SetWindowLongPtrW, ShowWindow, WA_INACTIVE, WM_ACTIVATE, WM_CLOSE,
     WM_DISPLAYCHANGE, WM_ERASEBKGND, WM_KEYDOWN, WM_LBUTTONDOWN, WM_LBUTTONUP, WM_MOUSEMOVE,
-    WM_NULL, WM_PAINT, WM_RBUTTONUP, WNDCLASSEXW, WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_POPUP,
+    WM_PAINT, WM_RBUTTONUP, WNDCLASSEXW, WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_POPUP,
 };
 use windows::core::Result;
 
@@ -29,6 +28,7 @@ use crate::constants::theme_palette::RgbaColor;
 use crate::constants::window_identifiers::{OVERLAY_WINDOW_TITLE, REGION_SELECTOR_WINDOW_CLASS_NAME};
 use crate::domain::geometry::{PhysicalPoint, PhysicalRect};
 use crate::platform::display_environment::query_virtual_screen_bounds;
+use crate::platform::modal_loop::{run_modal_loop, wake_modal_loop};
 use crate::platform::native_window::to_color_reference;
 use crate::screen_text::screen_image::ScreenImage;
 
@@ -93,7 +93,7 @@ pub fn frame_screen_region(frame_color: RgbaColor) -> Option<FramedRegion> {
         let _ = ShowWindow(window, SW_SHOW);
         let _ = UpdateWindow(window);
         let _ = SetForegroundWindow(window);
-        run_until_finished(&selector);
+        run_modal_loop(|| selector.borrow().outcome.is_some(), |_| false);
 
         SetWindowLongPtrW(window, GWLP_USERDATA, 0);
         // The tray menu leaves an invisible window of Wisp in the foreground.
@@ -151,28 +151,10 @@ fn create_native_window(bounds: PhysicalRect) -> Result<HWND> {
     }
 }
 
-fn run_until_finished(selector: &RefCell<RegionSelector>) {
-    let mut message = MSG::default();
-    unsafe {
-        while selector.borrow().outcome.is_none() {
-            if GetMessageW(&mut message, None, 0, 0).0 <= 0 {
-                // Meant for the main message loop.
-                PostQuitMessage(message.wParam.0 as i32);
-                return;
-            }
-            let _ = TranslateMessage(&message);
-            DispatchMessageW(&message);
-        }
-    }
-}
-
 impl RegionSelector {
     fn finish(&mut self, outcome: SelectorOutcome) {
         self.outcome = Some(outcome);
-        // Wakes up the message loop, which sent messages do not.
-        unsafe {
-            let _ = PostMessageW(Some(self.window), WM_NULL, WPARAM(0), LPARAM(0));
-        }
+        wake_modal_loop(self.window);
     }
 
     fn on_mouse_pressed(&mut self, point: PhysicalPoint) {

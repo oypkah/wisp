@@ -21,6 +21,10 @@ pub struct UiText {
     pub translation_language: &'static str,
     /// The language's own name, as listed in the settings.
     pub language_name: &'static str,
+    /// The Amazon store most people who read this language use.
+    pub amazon_domain: &'static str,
+    /// What the user types where the selected text belongs in an address.
+    pub selection_placeholder: &'static str,
     pub tray_tooltip_active: &'static str,
     pub tray_tooltip_paused: &'static str,
     /// Used by the tray menu and by the last button on the bar.
@@ -45,22 +49,39 @@ pub struct UiText {
     pub tooltip_open_gemini: &'static str,
     pub tooltip_ask_claude: &'static str,
     pub tooltip_open_link: &'static str,
+    pub tooltip_open_map: &'static str,
     pub tooltip_reveal_path: &'static str,
     pub tooltip_copy_color: &'static str,
     pub tooltip_math_replace: &'static str,
     pub tooltip_math_copy: &'static str,
     pub label_open_link: &'static str,
+    pub label_open_map: &'static str,
     pub label_reveal_path: &'static str,
+    /// Names a button on the bar and in the settings.
+    pub label_track_parcel: &'static str,
     pub settings_label_math: &'static str,
     pub settings_label_color: &'static str,
     pub settings_label_open: &'static str,
     /// The button for whichever assistant is chosen.
     pub settings_label_ask_assistant: &'static str,
     pub settings_window_title: &'static str,
-    pub settings_section_general: &'static str,
-    pub settings_section_appearance: &'static str,
-    pub settings_section_buttons: &'static str,
-    pub settings_section_excluded: &'static str,
+    /// The titles of the pages are also the entries of the list next to them.
+    pub settings_page_general: &'static str,
+    pub settings_page_appearance: &'static str,
+    pub settings_page_buttons: &'static str,
+    pub settings_page_applications: &'static str,
+    /// One line of explanation below the title of a page or the label of a setting.
+    pub settings_hint_general: &'static str,
+    pub settings_hint_appearance: &'static str,
+    pub settings_hint_buttons: &'static str,
+    pub settings_hint_applications: &'static str,
+    pub settings_hint_start_with_windows: &'static str,
+    pub settings_hint_check_for_updates: &'static str,
+    pub settings_hint_read_screen_text: &'static str,
+    pub settings_hint_assistant: &'static str,
+    pub settings_hint_language: &'static str,
+    pub settings_hint_theme: &'static str,
+    pub settings_hint_accent: &'static str,
     pub settings_start_with_windows: &'static str,
     pub settings_check_for_updates: &'static str,
     /// Contains `VERSION_PLACEHOLDER`.
@@ -86,6 +107,19 @@ pub struct UiText {
     pub settings_add_application: &'static str,
     pub settings_browse_application: &'static str,
     pub settings_application_file_filter: &'static str,
+    pub settings_add_button: &'static str,
+    /// Starts the dialog for a button of the user's own and is its title.
+    pub settings_own_button: &'static str,
+    pub button_name: &'static str,
+    pub button_address: &'static str,
+    /// Contains `selection_placeholder`.
+    pub button_address_hint: &'static str,
+    /// Asks for which text the button appears.
+    pub button_condition: &'static str,
+    pub button_for_any_text: &'static str,
+    pub button_for_numbers: &'static str,
+    pub button_save: &'static str,
+    pub button_cancel: &'static str,
     pub message_no_screen_text: &'static str,
     pub message_no_recognition_language: &'static str,
     pub welcome_title: &'static str,
@@ -106,6 +140,15 @@ pub struct UiText {
 mod tests {
     use super::*;
     use crate::localization::ui_language::UiLanguage;
+
+    #[test]
+    fn every_address_hint_shows_the_placeholder_to_type() {
+        for language in UiLanguage::ALL {
+            let text = language.text();
+            let hint = text.button_address_hint;
+            assert!(hint.contains(text.selection_placeholder), "{language:?}: {hint}");
+        }
+    }
 
     #[test]
     fn every_translation_names_the_new_version() {

@@ -1,6 +1,9 @@
 //! Core trait and visual descriptor contracts for contextual text actions.
 
+use std::borrow::Cow;
+
 use crate::constants::theme_palette::RgbaColor;
+use crate::domain::action_identifier::ActionIdentifier;
 use crate::domain::ai_assistant::AiAssistant;
 use crate::domain::selection_context::{SelectionContext, SelectionEditability};
 use crate::localization::ui_text::UiText;
@@ -8,8 +11,8 @@ use crate::localization::ui_text::UiText;
 /// Visual representation of an action item rendered inside the frosted-glass pill.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ActionDescriptor {
-    pub action_identifier: &'static str,
-    pub tooltip: &'static str,
+    pub action_identifier: ActionIdentifier,
+    pub tooltip: Cow<'static, str>,
     pub icon_glyph: Option<char>,
     pub display_label: Option<String>,
     pub color_swatch: Option<RgbaColor>,
@@ -19,13 +22,13 @@ pub struct ActionDescriptor {
 
 impl ActionDescriptor {
     pub fn icon_only(
-        action_identifier: &'static str,
-        tooltip: &'static str,
+        action_identifier: ActionIdentifier,
+        tooltip: impl Into<Cow<'static, str>>,
         icon_glyph: char,
     ) -> Self {
         Self {
             action_identifier,
-            tooltip,
+            tooltip: tooltip.into(),
             icon_glyph: Some(icon_glyph),
             display_label: None,
             color_swatch: None,
@@ -35,8 +38,8 @@ impl ActionDescriptor {
     }
 
     pub fn accented_label(
-        action_identifier: &'static str,
-        tooltip: &'static str,
+        action_identifier: ActionIdentifier,
+        tooltip: impl Into<Cow<'static, str>>,
         icon_glyph: char,
         display_label: String,
     ) -> Self {
@@ -48,14 +51,14 @@ impl ActionDescriptor {
     }
 
     pub fn swatch_with_label(
-        action_identifier: &'static str,
-        tooltip: &'static str,
+        action_identifier: ActionIdentifier,
+        tooltip: impl Into<Cow<'static, str>>,
         swatch_color: RgbaColor,
         display_label: String,
     ) -> Self {
         Self {
             action_identifier,
-            tooltip,
+            tooltip: tooltip.into(),
             icon_glyph: None,
             display_label: Some(display_label),
             color_swatch: Some(swatch_color),
@@ -116,10 +119,10 @@ impl ActionEffect {
 
 /// Contract implemented by every contextual text action (Open/Closed Principle).
 pub trait SelectionAction: Send + Sync {
-    fn identifier(&self) -> &'static str;
+    fn identifier(&self) -> ActionIdentifier;
 
     /// Name and icon shown in the settings window.
-    fn settings_label(&self, text: &UiText) -> &'static str;
+    fn settings_label(&self, text: &UiText) -> &str;
     fn settings_glyph(&self) -> char;
 
     /// Returns `true` if this action represents a context-specific smart match

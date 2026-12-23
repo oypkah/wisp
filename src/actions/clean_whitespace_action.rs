@@ -5,6 +5,7 @@ use crate::actions::selection_action::{
 };
 use crate::constants::action_constants::ACTION_ID_CLEAN_WHITESPACE;
 use crate::constants::theme_palette::GLYPH_CLEAN_WHITESPACE;
+use crate::domain::action_identifier::ActionIdentifier;
 use crate::domain::selection_context::SelectionContext;
 use crate::localization::ui_text::UiText;
 
@@ -21,7 +22,7 @@ impl CleanWhitespaceAction {
 }
 
 impl SelectionAction for CleanWhitespaceAction {
-    fn identifier(&self) -> &'static str {
+    fn identifier(&self) -> ActionIdentifier {
         ACTION_ID_CLEAN_WHITESPACE
     }
 

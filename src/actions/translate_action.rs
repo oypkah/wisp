@@ -8,6 +8,7 @@ use crate::constants::action_constants::{
     TRANSLATION_URL_TEXT_PARAMETER,
 };
 use crate::constants::theme_palette::GLYPH_TRANSLATE;
+use crate::domain::action_identifier::ActionIdentifier;
 use crate::domain::selection_context::SelectionContext;
 use crate::domain::url_encoding::{percent_encode_query, truncate_to_encoded_length};
 use crate::localization::ui_text::UiText;
@@ -25,7 +26,7 @@ impl TranslateAction {
 }
 
 impl SelectionAction for TranslateAction {
-    fn identifier(&self) -> &'static str {
+    fn identifier(&self) -> ActionIdentifier {
         ACTION_ID_TRANSLATE
     }
 

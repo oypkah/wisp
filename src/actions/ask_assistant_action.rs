@@ -8,6 +8,7 @@ use crate::constants::action_constants::{
     MAXIMUM_ASSISTANT_QUERY_LENGTH,
 };
 use crate::constants::theme_palette::GLYPH_ASK_ASSISTANT;
+use crate::domain::action_identifier::ActionIdentifier;
 use crate::domain::ai_assistant::AiAssistant;
 use crate::domain::selection_context::SelectionContext;
 use crate::domain::url_encoding::{percent_encode_query, truncate_to_encoded_length};
@@ -23,7 +24,7 @@ impl AskAssistantAction {
 }
 
 impl SelectionAction for AskAssistantAction {
-    fn identifier(&self) -> &'static str {
+    fn identifier(&self) -> ActionIdentifier {
         ACTION_ID_ASK_ASSISTANT
     }
 

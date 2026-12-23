@@ -41,13 +41,14 @@ use crate::platform::overlay_dismissal_watcher::OverlayDismissalWatcher;
 use crate::platform::overlay_window::{OverlayWindow, WindowMessageHandler};
 use crate::platform::shell_launcher::{open_file_explorer, open_url};
 use crate::platform::system_clipboard::write_clipboard_unicode_text;
-use crate::platform::system_theme::resolve_theme_colors;
+use crate::platform::system_theme::{is_dark_theme_active, resolve_theme_colors};
 use crate::platform::system_tray::{SystemTrayIcon, TrayMenuCommand};
 use crate::platform::user_locale::resolve_ui_text;
 use crate::rendering::action_bar_presenter::{ActionBarLayout, ActionBarPresenter};
 use crate::rendering::composition_glass_surface::CompositionGlassSurface;
 use crate::rendering::direct2d_canvas::Direct2dCanvas;
 use crate::rendering::graphics_device::GraphicsDevice;
+use crate::rendering::popup_menu::MenuStyle;
 use crate::rendering::tooltip_window::{TooltipAnchor, TooltipWindow};
 use crate::screen_text::region_selector::frame_screen_region;
 use crate::screen_text::screen_text_reader::ScreenTextReader;
@@ -304,6 +305,7 @@ impl ApplicationController {
             self.action_registry.evaluate_for_selection(
                 &selection.context,
                 &self.action_environment(),
+                settings.web_buttons(),
                 &settings.action_order,
                 |identifier| settings.is_action_enabled(identifier),
             )
@@ -319,13 +321,13 @@ impl ApplicationController {
     fn open_bar(
         &mut self,
         anchor_point: PhysicalPoint,
-        evaluated_actions: Vec<EvaluatedActionItem>,
+        mut evaluated_actions: Vec<EvaluatedActionItem>,
         selection: Option<ExtractedSelection>,
     ) -> bool {
         let colors = self.theme_colors();
         let monitor = query_monitor_at_point(anchor_point);
-        let layout =
-            ActionBarPresenter::compute_layout(&self.graphics_device.factories, &evaluated_actions);
+        let factories = &self.graphics_device.factories;
+        let layout = ActionBarPresenter::compute_layout(factories, &mut evaluated_actions);
         let (shape, arrow_edge, bounds) = place_bubble(&layout, anchor_point, monitor);
 
         // Drops the previous session first, so its hooks are removed before new ones start.
@@ -419,7 +421,7 @@ impl ApplicationController {
         self.tooltip_window
             .show(
                 &self.graphics_device,
-                action.descriptor.tooltip,
+                &action.descriptor.tooltip,
                 &TooltipAnchor {
                     popup_bounds: session.bounds,
                     popup_arrow_edge: session.arrow_edge,
@@ -433,17 +435,18 @@ impl ApplicationController {
     }
 
     fn on_left_button_released(&mut self, client_x_px: i32, client_y_px: i32) {
-        let Some(registry_index) = self.active_session.as_ref().and_then(|session| {
+        let Some(identifier) = self.active_session.as_ref().and_then(|session| {
             let slot_index = session.slot_index_at(client_x_px, client_y_px)?;
-            Some(session.layout.slots.get(slot_index)?.registry_index)
+            Some(session.evaluated_actions.get(slot_index)?.descriptor.action_identifier)
         }) else {
             return;
         };
 
         // The bar disappears first, so it never covers what the action opens.
         if let Some(selection) = self.dismiss_overlay().and_then(|session| session.selection) {
-            let effect = self.action_registry.execute_by_registry_index(
-                registry_index,
+            let effect = self.action_registry.execute(
+                identifier,
+                self.settings_store.current().web_buttons(),
                 &selection.context,
                 &self.action_environment(),
             );
@@ -487,7 +490,17 @@ impl ApplicationController {
                     UpdateState::Available(version) => Some(version),
                     UpdateState::NoneKnown | UpdateState::Downloading => None,
                 };
-                self.tray_icon.show_context_menu(self.is_paused, shortcut, update, self.ui_text())
+                let (theme, accent) = {
+                    let settings = self.settings_store.current();
+                    (settings.theme, settings.accent)
+                };
+                let style = MenuStyle {
+                    factories: &self.graphics_device.factories,
+                    colors: resolve_theme_colors(theme, accent),
+                    is_dark: is_dark_theme_active(theme),
+                };
+                let text = self.ui_text();
+                self.tray_icon.show_context_menu(self.is_paused, shortcut, update, text, &style)
             }
             _ => None,
         };

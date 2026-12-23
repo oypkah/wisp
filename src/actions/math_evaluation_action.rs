@@ -9,6 +9,7 @@ use crate::constants::layout_metrics::{
     MAXIMUM_DISPLAY_LABEL_CHARACTER_COUNT, MAXIMUM_MATH_EXPRESSION_BYTE_LENGTH,
 };
 use crate::constants::theme_palette::GLYPH_CALCULATOR;
+use crate::domain::action_identifier::ActionIdentifier;
 use crate::domain::selection_context::SelectionContext;
 use crate::localization::ui_text::UiText;
 use crate::platform::user_locale::user_decimal_separator;
@@ -135,7 +136,7 @@ impl MathEvaluationAction {
 }
 
 impl SelectionAction for MathEvaluationAction {
-    fn identifier(&self) -> &'static str {
+    fn identifier(&self) -> ActionIdentifier {
         ACTION_ID_MATH_EVALUATION
     }
 

@@ -181,6 +181,23 @@ pub struct PopupPlacementRequest {
     pub monitor_work_area: PhysicalRect,
 }
 
+/// Places a menu below its control, or above it when only that side has room. The
+/// menu never leaves the work area.
+pub fn place_menu(
+    anchor: PhysicalRect,
+    (width, height): (i32, i32),
+    gap: i32,
+    work_area: PhysicalRect,
+) -> PhysicalPoint {
+    let below = anchor.bottom + gap;
+    let above = anchor.top - gap - height;
+    let top = if below + height > work_area.bottom && above >= work_area.top { above } else { below };
+    PhysicalPoint::new(
+        anchor.left.min(work_area.right - width).max(work_area.left),
+        top.min(work_area.bottom - height).max(work_area.top),
+    )
+}
+
 /// Centers a popup over the anchor, above it when the popup and its tooltip
 /// both fit there and below it otherwise. The returned edge is the one facing
 /// the anchor, where the arrow belongs.
@@ -241,6 +258,20 @@ fn clamp_horizontally(left: i32, width: i32, margin: i32, work_area: PhysicalRec
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_menu_opens_where_it_has_room() {
+        let work_area = PhysicalRect::new(0, 0, 1000, 800);
+        let place = |left, top| {
+            let anchor = PhysicalRect::new(left, top, left + 100, top + 30);
+            place_menu(anchor, (200, 300), 4, work_area)
+        };
+        assert_eq!(place(50, 100), PhysicalPoint::new(50, 134));
+        assert_eq!(place(50, 700), PhysicalPoint::new(50, 396));
+        assert_eq!(place(950, 100), PhysicalPoint::new(800, 134));
+        // The icon next to the clock is outside the work area.
+        assert_eq!(place(50, 820), PhysicalPoint::new(50, 500));
+    }
 
     #[test]
     fn dpi_scale_converts_between_logical_and_physical_units() {

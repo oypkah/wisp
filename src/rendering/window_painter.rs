@@ -34,12 +34,11 @@ impl WindowPainter {
     pub fn paint<'a>(
         &mut self,
         factories: &'a DrawingFactories,
-        origin_y_dip: f32,
         background: RgbaColor,
         draw_callback: impl FnOnce(&Direct2dCanvas<'a>),
     ) {
         if self
-            .draw(factories, origin_y_dip, background, draw_callback)
+            .draw(factories, background, draw_callback)
             .is_err()
         {
             // The graphics device was lost; the next paint starts fresh.
@@ -55,7 +54,6 @@ impl WindowPainter {
     fn draw<'a>(
         &mut self,
         factories: &'a DrawingFactories,
-        origin_y_dip: f32,
         background: RgbaColor,
         draw_callback: impl FnOnce(&Direct2dCanvas<'a>),
     ) -> Result<()> {
@@ -76,7 +74,6 @@ impl WindowPainter {
             &render_target,
             factories,
             window_dpi_scale(self.window),
-            origin_y_dip,
             background,
             draw_callback,
         )

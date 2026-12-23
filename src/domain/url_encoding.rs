@@ -1,15 +1,23 @@
 //! Turns text into the query of a web address.
 
-pub fn percent_encode_query(text: &str) -> String {
+const ENCODED_SPACE: &str = "%20";
+
+/// For any part of an address. Queries can also write a space as `+`.
+pub fn percent_encode(text: &str) -> String {
     let mut encoded = String::with_capacity(text.len() * 2);
     for byte in text.bytes() {
-        match byte {
-            b' ' => encoded.push('+'),
-            _ if is_unreserved(byte) => encoded.push(char::from(byte)),
-            _ => encoded.push_str(&format!("%{byte:02X}")),
+        if is_unreserved(byte) {
+            encoded.push(char::from(byte));
+        } else {
+            encoded.push_str(&format!("%{byte:02X}"));
         }
     }
     encoded
+}
+
+/// Shorter than `percent_encode`, because a space takes one character.
+pub fn percent_encode_query(text: &str) -> String {
+    percent_encode(text).replace(ENCODED_SPACE, "+")
 }
 
 /// The longest beginning of `text` that fits into an encoded query.
@@ -36,6 +44,7 @@ mod tests {
     #[test]
     fn everything_with_a_meaning_in_addresses_is_encoded() {
         assert_eq!(percent_encode_query("a-b c&d=1+1\r\nş"), "a-b+c%26d%3D1%2B1%0D%0A%C5%9F");
+        assert_eq!(percent_encode("a b%20"), "a%20b%2520");
     }
 
     #[test]

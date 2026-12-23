@@ -1,5 +1,5 @@
-//! Opens selected URLs in the browser and reveals selected file paths in
-//! File Explorer. Selected files are never launched.
+//! Opens selected URLs in the browser, shows selected coordinates on a map, and
+//! reveals selected file paths in File Explorer. Selected files are never launched.
 
 use std::path::Path;
 
@@ -7,11 +7,14 @@ use crate::actions::selection_action::{
     ActionDescriptor, ActionEffect, ActionEnvironment, SelectionAction,
 };
 use crate::constants::action_constants::{
-    ACTION_ID_OPEN_TARGET, DOMAIN_WWW_PREFIX, FILE_EXPLORER_SELECT_ARGUMENT, SCHEME_HTTP_PREFIX,
-    SCHEME_HTTPS_PREFIX,
+    ACTION_ID_OPEN_TARGET, DOMAIN_WWW_PREFIX, FILE_EXPLORER_SELECT_ARGUMENT, MAP_URL_PREFIX,
+    SCHEME_HTTP_PREFIX, SCHEME_HTTPS_PREFIX,
 };
-use crate::constants::theme_palette::GLYPH_OPEN_EXTERNAL;
+use crate::constants::theme_palette::{GLYPH_MAP_PIN, GLYPH_OPEN_EXTERNAL};
+use crate::domain::action_identifier::ActionIdentifier;
+use crate::domain::coordinates::Coordinates;
 use crate::domain::selection_context::SelectionContext;
+use crate::domain::url_encoding::percent_encode;
 use crate::localization::ui_text::UiText;
 use crate::platform::display_environment::is_network_drive;
 
@@ -23,9 +26,10 @@ fn is_invalid_in_url(character: char) -> bool {
     character == '"' || character.is_whitespace()
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq)]
 enum DetectedTarget {
     WebUrl(String),
+    MapLocation(Coordinates),
     FilesystemPath(String),
     /// `\\server\share` itself, which has no parent folder to select it in.
     NetworkShareRoot(String),
@@ -35,6 +39,10 @@ pub struct OpenTargetAction;
 
 impl OpenTargetAction {
     fn classify_target(candidate: &str) -> Option<DetectedTarget> {
+        if let Some(coordinates) = Coordinates::parse(candidate) {
+            return Some(DetectedTarget::MapLocation(coordinates));
+        }
+
         let stripped = candidate.trim().trim_matches(|ch| matches!(ch, '"' | '\'' | '<' | '>'));
         if stripped.is_empty() || stripped.contains('\n') || stripped.contains('\r') {
             return None;
@@ -108,11 +116,10 @@ impl OpenTargetAction {
             format!("\"{target_path}\"")
         }
     }
-
 }
 
 impl SelectionAction for OpenTargetAction {
-    fn identifier(&self) -> &'static str {
+    fn identifier(&self) -> ActionIdentifier {
         ACTION_ID_OPEN_TARGET
     }
 
@@ -134,17 +141,22 @@ impl SelectionAction for OpenTargetAction {
         environment: &ActionEnvironment,
     ) -> Option<ActionDescriptor> {
         let text = environment.text;
-        let (label, tooltip) = match Self::classify_target(context.trimmed_text())? {
-            DetectedTarget::WebUrl(_) => (text.label_open_link, text.tooltip_open_link),
+        let (label, tooltip, glyph) = match Self::classify_target(context.trimmed_text())? {
+            DetectedTarget::WebUrl(_) => {
+                (text.label_open_link, text.tooltip_open_link, GLYPH_OPEN_EXTERNAL)
+            }
+            DetectedTarget::MapLocation(_) => {
+                (text.label_open_map, text.tooltip_open_map, GLYPH_MAP_PIN)
+            }
             DetectedTarget::FilesystemPath(_) | DetectedTarget::NetworkShareRoot(_) => {
-                (text.label_reveal_path, text.tooltip_reveal_path)
+                (text.label_reveal_path, text.tooltip_reveal_path, GLYPH_OPEN_EXTERNAL)
             }
         };
 
         Some(ActionDescriptor::accented_label(
             ACTION_ID_OPEN_TARGET,
             tooltip,
-            GLYPH_OPEN_EXTERNAL,
+            glyph,
             label.to_string(),
         ))
     }
@@ -156,6 +168,10 @@ impl SelectionAction for OpenTargetAction {
     ) -> ActionEffect {
         match Self::classify_target(context.trimmed_text()) {
             Some(DetectedTarget::WebUrl(url)) => ActionEffect::OpenUrl(url),
+            Some(DetectedTarget::MapLocation(coordinates)) => {
+                let query = percent_encode(&coordinates.to_string());
+                ActionEffect::OpenUrl(format!("{MAP_URL_PREFIX}{query}"))
+            }
             Some(DetectedTarget::FilesystemPath(path)) => ActionEffect::OpenFileExplorer {
                 arguments: Self::build_explorer_arguments(&path, true),
             },
@@ -166,9 +182,27 @@ impl SelectionAction for OpenTargetAction {
         }
     }
 }
+
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::domain::geometry::PhysicalPoint;
+    use crate::localization::english::ENGLISH;
+
+    #[test]
+    fn coordinates_open_on_a_map() {
+        let text = "41°00'29.52\"N 28°58'42.24\"E".to_string();
+        let context = SelectionContext::try_new(text, PhysicalPoint::new(0, 0)).expect("a selection");
+        let environment = ActionEnvironment::with_text(&ENGLISH);
+        let descriptor = OpenTargetAction.evaluate(&context, &environment).expect("a button");
+        assert_eq!(descriptor.display_label.as_deref(), Some(ENGLISH.label_open_map));
+        assert_eq!(
+            OpenTargetAction.execute(&context, &environment),
+            ActionEffect::OpenUrl(
+                "https://www.google.com/maps/search/?api=1&query=41.008200%2C28.978400".to_string()
+            )
+        );
+    }
 
     #[test]
     fn recognizes_https_and_www_urls_and_rejects_plain_words() {

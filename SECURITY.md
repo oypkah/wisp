@@ -14,4 +14,5 @@ Only the [latest version](https://github.com/oypkah/wisp/releases/latest) receiv
 - **Clipboard.** Wisp uses it for some applications and for replacing text, and then puts your own contents back. In applications where it has to simulate a copy, the selected text can also appear in the clipboard history of Windows.
 - **Mouse.** Wisp listens to it while it runs, to notice when you have selected something.
 - **Keyboard.** Wisp listens to it only while the bar is open, while you record a new shortcut, and while another application holds the shortcut for reading text from the screen.
+- **Buttons you add.** They can open web pages only, not programs or files, and only when you click them.
 - **Internet.** Wisp asks GitHub for the latest version, unless you turn that off, and downloads it when you click **Update**. It connects only through HTTPS and installs a file only if its SHA-256 matches the one GitHub lists. The README lists [what your browser gets](README.md#what-goes-online) when you click a button that opens it.

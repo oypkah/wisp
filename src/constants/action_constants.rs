@@ -2,19 +2,21 @@
 
 use windows::core::{PCWSTR, w};
 
-pub const ACTION_ID_MATH_EVALUATION: &str = "math_evaluation";
-pub const ACTION_ID_COLOR_PREVIEW: &str = "color_preview";
-pub const ACTION_ID_OPEN_TARGET: &str = "open_target";
-pub const ACTION_ID_COPY_TEXT: &str = "copy_text";
-pub const ACTION_ID_CUT_TEXT: &str = "cut_text";
-pub const ACTION_ID_PASTE_TEXT: &str = "paste_text";
-pub const ACTION_ID_CHANGE_CASE: &str = "change_case";
-pub const ACTION_ID_CLEAN_WHITESPACE: &str = "clean_whitespace";
-pub const ACTION_ID_TRANSLATE: &str = "translate";
-pub const ACTION_ID_WEB_SEARCH: &str = "web_search";
-pub const ACTION_ID_ASK_ASSISTANT: &str = "ask_assistant";
-pub const ACTION_ID_OPEN_SETTINGS: &str = "open_settings";
-pub const ACTION_ID_MESSAGE: &str = "message";
+use crate::domain::action_identifier::ActionIdentifier;
+
+pub const ACTION_ID_MATH_EVALUATION: ActionIdentifier = ActionIdentifier::BuiltIn("math_evaluation");
+pub const ACTION_ID_COLOR_PREVIEW: ActionIdentifier = ActionIdentifier::BuiltIn("color_preview");
+pub const ACTION_ID_OPEN_TARGET: ActionIdentifier = ActionIdentifier::BuiltIn("open_target");
+pub const ACTION_ID_COPY_TEXT: ActionIdentifier = ActionIdentifier::BuiltIn("copy_text");
+pub const ACTION_ID_CUT_TEXT: ActionIdentifier = ActionIdentifier::BuiltIn("cut_text");
+pub const ACTION_ID_PASTE_TEXT: ActionIdentifier = ActionIdentifier::BuiltIn("paste_text");
+pub const ACTION_ID_CHANGE_CASE: ActionIdentifier = ActionIdentifier::BuiltIn("change_case");
+pub const ACTION_ID_CLEAN_WHITESPACE: ActionIdentifier = ActionIdentifier::BuiltIn("clean_whitespace");
+pub const ACTION_ID_TRANSLATE: ActionIdentifier = ActionIdentifier::BuiltIn("translate");
+pub const ACTION_ID_WEB_SEARCH: ActionIdentifier = ActionIdentifier::BuiltIn("web_search");
+pub const ACTION_ID_ASK_ASSISTANT: ActionIdentifier = ActionIdentifier::BuiltIn("ask_assistant");
+pub const ACTION_ID_OPEN_SETTINGS: ActionIdentifier = ActionIdentifier::BuiltIn("open_settings");
+pub const ACTION_ID_MESSAGE: ActionIdentifier = ActionIdentifier::BuiltIn("message");
 
 pub const SHELL_VERB_OPEN: PCWSTR = w!("open");
 
@@ -39,6 +41,9 @@ pub const CHATGPT_URL_PREFIX: &str = "https://chatgpt.com/?q=";
 pub const CLAUDE_URL_PREFIX: &str = "https://claude.ai/new?q=";
 pub const GEMINI_URL: &str = "https://gemini.google.com/app";
 pub const MAXIMUM_ASSISTANT_QUERY_LENGTH: usize = 14_000;
+
+/// Followed by the latitude and the longitude.
+pub const MAP_URL_PREFIX: &str = "https://www.google.com/maps/search/?api=1&query=";
 
 pub const FILE_EXPLORER_EXECUTABLE: PCWSTR = w!("explorer.exe");
 pub const FILE_EXPLORER_SELECT_ARGUMENT: &str = "/select,";

@@ -1,24 +1,23 @@
 //! System tray (notification area) icon and context menu with RAII cleanup.
 
-use windows::Win32::Foundation::{HWND, LPARAM, POINT, WPARAM};
+use windows::Win32::Foundation::{HWND, POINT};
 use windows::Win32::UI::Shell::{
     NIF_ICON, NIF_MESSAGE, NIF_TIP, NIM_ADD, NIM_DELETE, NIM_MODIFY, NOTIFYICONDATAW,
     Shell_NotifyIconW,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
-    GetCursorPos, HICON, PostMessageW, RegisterWindowMessageW, SetForegroundWindow,
-    TPM_BOTTOMALIGN, WM_NULL,
+    GetCursorPos, HICON, RegisterWindowMessageW,
 };
 use windows::core::Result;
 
 use crate::constants::window_identifiers::{
     TASKBAR_CREATED_MESSAGE_NAME, TRAY_ICON_IDENTIFIER, WM_APP_TRAY_ICON_EVENT,
 };
-use crate::domain::geometry::PhysicalPoint;
+use crate::domain::geometry::PhysicalRect;
 use crate::domain::keyboard_shortcut::KeyboardShortcut;
 use crate::localization::ui_text::{UiText, insert_version};
 use crate::platform::application_icon::load_application_icon;
-use crate::platform::popup_menu::{MenuEntry, show_popup_menu};
+use crate::rendering::popup_menu::{MenuEntry, MenuStyle, show_popup_menu};
 use crate::update::release::ReleaseVersion;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -88,8 +87,8 @@ impl SystemTrayIcon {
         screen_text_shortcut: KeyboardShortcut,
         available_update: Option<ReleaseVersion>,
         text: &UiText,
+        style: &MenuStyle<'_>,
     ) -> Option<TrayMenuCommand> {
-        // Menus align what follows a tab to the right.
         let read_label = format!("{}\t{screen_text_shortcut}", text.label_read_screen_text);
         let toggle_label = if is_paused {
             text.tray_menu_resume
@@ -116,16 +115,12 @@ impl SystemTrayIcon {
             update_entries.chain(fixed_entries).unzip();
 
         let mut cursor_point = POINT::default();
-        let chosen = unsafe {
+        unsafe {
             let _ = GetCursorPos(&mut cursor_point);
-            // Windows requires the owner window in the foreground, so that
-            // clicking elsewhere closes the menu.
-            let _ = SetForegroundWindow(self.owner_window);
-            let position = PhysicalPoint::new(cursor_point.x, cursor_point.y);
-            let chosen = show_popup_menu(self.owner_window, position, TPM_BOTTOMALIGN, &entries);
-            let _ = PostMessageW(Some(self.owner_window), WM_NULL, WPARAM(0), LPARAM(0));
-            chosen
-        };
+        }
+        let POINT { x, y } = cursor_point;
+        let anchor = PhysicalRect::new(x, y, x, y);
+        let chosen = show_popup_menu(self.owner_window, anchor, style, &entries);
         commands[chosen?]
     }
     fn base_icon_data(owner_window: HWND) -> NOTIFYICONDATAW {

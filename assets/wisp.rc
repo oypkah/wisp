@@ -8,8 +8,8 @@
 // Shown in the file properties and in the startup apps of Windows. The version has to match
 // `Cargo.toml`, which a test checks.
 1 VERSIONINFO
-FILEVERSION 0,1,0,0
-PRODUCTVERSION 0,1,0,0
+FILEVERSION 0,2,0,0
+PRODUCTVERSION 0,2,0,0
 BEGIN
     BLOCK "StringFileInfo"
     BEGIN
@@ -17,11 +17,11 @@ BEGIN
         BEGIN
             VALUE "CompanyName", "Wisp contributors"
             VALUE "FileDescription", "Wisp"
-            VALUE "FileVersion", "0.1.0"
+            VALUE "FileVersion", "0.2.0"
             VALUE "LegalCopyright", "MIT License"
             VALUE "OriginalFilename", "wisp.exe"
             VALUE "ProductName", "Wisp"
-            VALUE "ProductVersion", "0.1.0"
+            VALUE "ProductVersion", "0.2.0"
         END
     END
     BLOCK "VarFileInfo"

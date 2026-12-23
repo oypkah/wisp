@@ -8,4 +8,5 @@ pub mod layout_metrics;
 pub mod screen_text_constants;
 pub mod theme_palette;
 pub mod update_constants;
+pub mod web_button_constants;
 pub mod window_identifiers;

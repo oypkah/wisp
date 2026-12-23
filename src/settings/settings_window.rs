@@ -17,25 +17,27 @@ use windows::Win32::UI::Input::KeyboardAndMouse::{
     VIRTUAL_KEY, VK_CONTROL, VK_DOWN, VK_ESCAPE, VK_RETURN, VK_SHIFT, VK_SPACE, VK_TAB, VK_UP,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
-    CreateWindowExW, DefWindowProcW, GWLP_USERDATA, GetWindowLongPtrW,
-    IsWindow, PostMessageW, RegisterClassExW, SW_RESTORE, SWP_NOACTIVATE, SWP_NOMOVE,
-    SWP_NOZORDER, SetForegroundWindow, SetWindowLongPtrW, SetWindowPos,
-    SetWindowTextW, ShowWindow, TPM_TOPALIGN,
-    WHEEL_DELTA, WINDOW_EX_STYLE, WINDOW_STYLE, WM_ACTIVATE, WM_CAPTURECHANGED, WM_CLOSE, WM_DESTROY, WM_DPICHANGED, WM_ERASEBKGND, WM_HOTKEY, WM_KEYDOWN,
-    WM_KILLFOCUS,    WM_LBUTTONDOWN, WM_LBUTTONUP, WM_MOUSEMOVE, WM_MOUSEWHEEL, WM_PAINT, WM_SETTINGCHANGE, WNDCLASSEXW,
+    CreateWindowExW, DefWindowProcW, GWLP_USERDATA, GetLastActivePopup, GetWindowLongPtrW,
+    IsWindow, PostMessageW, RegisterClassExW, SW_RESTORE, SetForegroundWindow, SetWindowLongPtrW,
+    SetWindowTextW, ShowWindow, WHEEL_DELTA, WINDOW_EX_STYLE, WINDOW_STYLE,
+    WM_ACTIVATE, WM_CAPTURECHANGED, WM_CLOSE, WM_DESTROY, WM_DPICHANGED, WM_ERASEBKGND, WM_HOTKEY,
+    WM_KEYDOWN, WM_KILLFOCUS, WM_LBUTTONDOWN, WM_LBUTTONUP, WM_MOUSEMOVE, WM_MOUSEWHEEL, WM_PAINT,
+    WM_SETTINGCHANGE, WNDCLASSEXW,
     WS_CAPTION, WS_MINIMIZEBOX, WS_SYSMENU,
 };
 use windows::core::{HSTRING, PCWSTR, PWSTR, Result};
 
 use crate::actions::action_registry::ActionRegistry;
 use crate::constants::theme_palette::{
-    GLYPH_ADD, GLYPH_CHEVRON_DOWN, GLYPH_REMOVE, RgbaColor, ThemeColors,
+    GLYPH_ADD, GLYPH_CHEVRON_DOWN, GLYPH_EDIT, GLYPH_REMOVE, RgbaColor, ThemeColors,
 };
 use crate::constants::window_identifiers::{
     SETTINGS_WINDOW_CLASS_NAME, WM_APP_LANGUAGE_CHANGED, WM_APP_UPDATE_STATE_CHANGED,
 };
-use crate::domain::geometry::{DpiScale, LogicalPoint, LogicalRect, PhysicalPoint};
+use crate::domain::action_identifier::ActionIdentifier;
+use crate::domain::geometry::{DpiScale, LogicalPoint, LogicalRect, PhysicalPoint, PhysicalRect};
 use crate::domain::keyboard_shortcut::{KeyboardShortcut, ShortcutModifiers};
+use crate::domain::web_button::{CustomPage, WebButtonTarget, WebSite};
 use crate::localization::ui_language::{LanguagePreference, UiLanguage};
 use crate::localization::ui_text::UiText;
 use crate::platform::application_catalog::list_running_applications;
@@ -47,28 +49,33 @@ use crate::platform::native_window::{
     apply_suggested_bounds, apply_title_bar_theme, center_on_monitor, client_size_px,
     from_color_reference, outer_size_px, request_redraw, to_color_reference, window_dpi_scale,
 };
-use crate::platform::popup_menu::{MenuEntry, show_popup_menu};
 use crate::platform::startup_registration::{set_starts_with_windows, starts_with_windows};
 use crate::platform::system_theme::{
     accent_shade_for_theme, is_dark_theme_active, resolve_theme_colors,
 };
-use crate::platform::user_locale::resolve_ui_text;
+use crate::platform::user_locale::{resolve_ui_language, resolve_ui_text};
 use crate::rendering::direct2d_canvas::{Direct2dCanvas, TextAlignment};
 use crate::rendering::form_controls::{
     CONTROL_CORNER_RADIUS_DIP, draw_control_box, draw_segment,
 };
 use crate::rendering::graphics_device::DrawingFactories;
+use crate::rendering::popup_menu::{MenuEntry, MenuStyle, show_popup_menu};
+use crate::rendering::scroll_bar::{SCROLL_STRIP_WIDTH_DIP, ScrollBar};
 use crate::rendering::window_painter::WindowPainter;
+use crate::settings::button_editor::{ButtonEditorStyle, edit_custom_page};
 use crate::settings::settings_layout::{
-    ElementVisual, SettingsCommand, SettingsElement, SettingsLayout, ShortcutFieldState,
-    SystemState, WINDOW_WIDTH_DIP,
+    ElementVisual, SIDEBAR_WIDTH_DIP, SettingsCommand, SettingsLayout, ShortcutFieldState,
+    SystemState, WINDOW_HEIGHT_DIP, WINDOW_WIDTH_DIP,
 };
+use crate::settings::settings_page::SettingsPage;
 use crate::settings::settings_store::SettingsStore;
 use crate::settings::user_settings::AccentPreference;
 use crate::update::updater::Updater;
 
-const TITLE_FONT_SIZE_DIP: f32 = 12.5;
+const PAGE_TITLE_FONT_SIZE_DIP: f32 = 24.0;
 const LABEL_FONT_SIZE_DIP: f32 = 13.5;
+const HINT_FONT_SIZE_DIP: f32 = 12.0;
+const ROW_ICON_FONT_SIZE_DIP: f32 = 12.5;
 const GLYPH_FONT_SIZE_DIP: f32 = 15.0;
 const CHEVRON_FONT_SIZE_DIP: f32 = 10.0;
 const LABEL_GLYPH_WIDTH_DIP: f32 = 26.0;
@@ -90,6 +97,13 @@ const CUSTOM_COLOR_SLOT_COUNT: usize = 16;
 const EMPTY_COLOR_SLOT: COLORREF = COLORREF(0x00FF_FFFF);
 const FOCUS_STROKE_WIDTH_DIP: f32 = 2.0;
 const SCREEN_MARGIN_PX: i32 = 60;
+/// In front of the title of the page that is shown.
+const PAGE_MARK_WIDTH_DIP: f32 = 3.0;
+const PAGE_MARK_HEIGHT_DIP: f32 = 16.0;
+const PAGE_LINK_PADDING_DIP: f32 = 13.0;
+/// Kept free around an element that is scrolled into view. More than one row of a
+/// list, so a row dragged to the edge of the window keeps moving.
+const REVEAL_MARGIN_DIP: f32 = 40.0;
 const WHEEL_STEP_DIP: f32 = 57.0;
 const MAXIMUM_LISTED_APPLICATIONS: usize = 30;
 const MAXIMUM_PATH_UTF16_LENGTH: usize = 1024;
@@ -98,7 +112,7 @@ const SETTINGS_WINDOW_STYLE: WINDOW_STYLE =
 
 /// An action row on which the mouse button is held down.
 struct PressedAction {
-    identifier: &'static str,
+    identifier: ActionIdentifier,
     press_y_dip: f32,
     /// The grip only drags, so releasing it in place changes nothing.
     is_on_grip: bool,
@@ -120,8 +134,11 @@ pub struct SettingsWindow {
     window: HWND,
     services: SettingsWindowServices,
     painter: WindowPainter,
+    page: SettingsPage,
     layout: SettingsLayout,
     scroll_offset_dip: f32,
+    /// Where the scroll bar is held, measured from its upper end.
+    held_scroll_bar_at_dip: Option<f32>,
     hovered_index: Option<usize>,
     /// Set once the keyboard is used, so mouse users never see a focus frame.
     focused_index: Option<usize>,
@@ -144,18 +161,22 @@ impl SettingsWindow {
                 && IsWindow(Some(window)).as_bool()
             {
                 let _ = ShowWindow(window, SW_RESTORE);
-                let _ = SetForegroundWindow(window);
+                // The dialog for a button may be open in front of it.
+                let _ = SetForegroundWindow(GetLastActivePopup(window));
                 return Ok(window);
             }
 
             let window = Self::create_native_window()?;
-            let layout = build_layout(&services, ShortcutFieldState::Idle);
+            let page = SettingsPage::General;
+            let layout = build_layout(page, &services, ShortcutFieldState::Idle);
             let settings_window = Self {
                 window,
                 services,
                 painter: WindowPainter::new(window),
+                page,
                 layout,
                 scroll_offset_dip: 0.0,
+                held_scroll_bar_at_dip: None,
                 hovered_index: None,
                 focused_index: None,
                 pressed_command: None,
@@ -211,13 +232,13 @@ impl SettingsWindow {
         window_dpi_scale(self.window)
     }
 
-    /// Tall enough for all content, or for the screen when that is smaller.
+    /// The usual size, or lower on a small screen.
     fn desired_window_size(&self) -> (i32, i32) {
         let (width, height) = outer_size_px(
             self.window,
             SETTINGS_WINDOW_STYLE,
             WINDOW_WIDTH_DIP,
-            self.layout.content_height_dip,
+            WINDOW_HEIGHT_DIP,
         );
         let mut origin = POINT::default();
         unsafe {
@@ -227,8 +248,12 @@ impl SettingsWindow {
         (width, height.min(work_area.height() - SCREEN_MARGIN_PX))
     }
 
-    fn client_size_px(&self) -> (i32, i32) {
-        client_size_px(self.window)
+    fn visible_height_dip(&self) -> f32 {
+        self.dpi_scale().physical_to_logical_length(client_size_px(self.window).1)
+    }
+
+    fn scroll_bar(&self) -> Option<ScrollBar> {
+        ScrollBar::try_new(self.visible_height_dip(), self.layout.content_height_dip)
     }
 
     fn redraw(&self) {
@@ -255,75 +280,66 @@ impl SettingsWindow {
         }
     }
 
+    /// The keyboard focus follows its control, which can move to another place.
     fn rebuild_layout(&mut self) {
-        self.layout = build_layout(&self.services, self.shortcut_field_state);
+        let focused_command = self.command_at(self.focused_index);
+        self.layout = build_layout(self.page, &self.services, self.shortcut_field_state);
         self.hovered_index = None;
-        self.focused_index = self
-            .focused_index
-            .filter(|&index| {
-                let element = self.layout.elements.get(index);
-                element.is_some_and(|element| element.command.is_some())
-            });
-        let (width, height) = self.desired_window_size();
-        unsafe {
-            let _ = SetWindowPos(
-                self.window,
-                None,
-                0,
-                0,
-                width,
-                height,
-                SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE,
-            );
-        }
+        self.focused_index = focused_command.and_then(|command| self.layout.index_of(command));
         self.scroll_to(self.scroll_offset_dip);
-        self.redraw();
     }
 
-    /// The row about the update moves everything below it, so the keyboard focus
-    /// has to follow its control.
-    fn on_update_state_changed(&mut self) {
-        let focused_command = self.command_at(self.focused_index);
-        self.rebuild_layout();
-        self.focused_index = focused_command.and_then(|command| {
-            self.layout.elements.iter().position(|element| element.command == Some(command))
-        });
+    fn show_page(&mut self, page: SettingsPage) {
+        self.page = page;
+        self.scroll_offset_dip = 0.0;
     }
 
     fn scroll_to(&mut self, offset_dip: f32) {
-        let visible_height = self
-            .dpi_scale()
-            .physical_to_logical_length(self.client_size_px().1);
-        let maximum = (self.layout.content_height_dip - visible_height).max(0.0);
+        let maximum = self.scroll_bar().map_or(0.0, ScrollBar::maximum_offset);
         self.scroll_offset_dip = offset_dip.clamp(0.0, maximum);
         self.redraw();
     }
 
-    fn reveal_focused_element(&mut self) {
-        let Some(bounds) = self
-            .focused_index
-            .map(|index| self.layout.elements[index].bounds)
-        else {
+    fn reveal(&mut self, command: SettingsCommand) {
+        let Some(index) = self.layout.index_of(command) else {
             return;
         };
-        let visible_height = self
-            .dpi_scale()
-            .physical_to_logical_length(self.client_size_px().1);
-        if bounds.y < self.scroll_offset_dip {
-            self.scroll_to(bounds.y);
-        } else if bounds.bottom() > self.scroll_offset_dip + visible_height {
-            self.scroll_to(bounds.bottom() - visible_height);
+        let element = &self.layout.elements[index];
+        if element.is_in_sidebar() {
+            return;
+        }
+        let top = element.bounds.y - REVEAL_MARGIN_DIP;
+        let bottom = element.bounds.bottom() + REVEAL_MARGIN_DIP;
+        let visible_height = self.visible_height_dip();
+        if top < self.scroll_offset_dip {
+            self.scroll_to(top);
+        } else if bottom > self.scroll_offset_dip + visible_height {
+            self.scroll_to(bottom - visible_height);
         }
     }
 
-    fn content_point(&self, lparam: LPARAM) -> LogicalPoint {
+    fn client_point(&self, lparam: LPARAM) -> LogicalPoint {
         let scale = self.dpi_scale();
         let x = i32::from(lparam.0 as u16 as i16);
         let y = i32::from((lparam.0 >> 16) as u16 as i16);
         LogicalPoint::new(
             scale.physical_to_logical_length(x),
-            scale.physical_to_logical_length(y) + self.scroll_offset_dip,
+            scale.physical_to_logical_length(y),
         )
+    }
+
+    /// Where the pointer is in the layout. The sidebar does not scroll.
+    fn content_point(&self, lparam: LPARAM) -> LogicalPoint {
+        let point = self.client_point(lparam);
+        if point.x < SIDEBAR_WIDTH_DIP {
+            point
+        } else {
+            LogicalPoint::new(point.x, point.y + self.scroll_offset_dip)
+        }
+    }
+
+    fn visible_bounds(&self, index: usize) -> LogicalRect {
+        self.layout.visible_bounds(index, self.scroll_offset_dip)
     }
 
     fn element_index_at(&self, lparam: LPARAM) -> Option<usize> {
@@ -334,7 +350,7 @@ impl SettingsWindow {
         self.layout.elements.get(index?)?.command
     }
 
-    fn move_action(&mut self, identifier: &str, new_position: usize) {
+    fn move_action(&mut self, identifier: ActionIdentifier, new_position: usize) {
         let mut order = self.layout.listed_actions();
         let Some(position) = order.iter().position(|&listed| listed == identifier) else {
             return;
@@ -345,7 +361,7 @@ impl SettingsWindow {
         let moved = order.remove(position);
         order.insert(new_position, moved);
         self.services.store.update(|settings| {
-            settings.action_order = order.into_iter().map(str::to_string).collect();
+            settings.action_order = order.iter().map(ActionIdentifier::to_string).collect();
         });
         self.rebuild_layout();
     }
@@ -363,13 +379,41 @@ impl SettingsWindow {
         let new_position = if is_upwards { position.checked_sub(1) } else { Some(position + 1) };
         if let Some(new_position) = new_position {
             self.move_action(identifier, new_position);
-            let mut elements = self.layout.elements.iter();
-            self.focused_index = elements.position(|element| element.command == focused_command);
-            self.reveal_focused_element();
+            self.reveal(SettingsCommand::ToggleAction(identifier));
+        }
+    }
+
+    /// Returns whether the pointer is on the scroll bar.
+    fn try_hold_scroll_bar(&mut self, lparam: LPARAM) -> bool {
+        let point = self.client_point(lparam);
+        let Some(bar) = self.scroll_bar() else {
+            return false;
+        };
+        if point.x < WINDOW_WIDTH_DIP - SCROLL_STRIP_WIDTH_DIP {
+            return false;
+        }
+        let held_at = bar.distance_from_thumb_top(self.scroll_offset_dip, point.y);
+        self.held_scroll_bar_at_dip = Some(held_at);
+        unsafe {
+            SetCapture(self.window);
+        }
+        self.drag_scroll_bar(lparam);
+        true
+    }
+
+    fn drag_scroll_bar(&mut self, lparam: LPARAM) {
+        if let Some(held_at) = self.held_scroll_bar_at_dip
+            && let Some(bar) = self.scroll_bar()
+        {
+            let thumb_top = self.client_point(lparam).y - held_at;
+            self.scroll_to(bar.offset_for_thumb_top(thumb_top));
         }
     }
 
     fn on_mouse_pressed(&mut self, lparam: LPARAM) {
+        if self.try_hold_scroll_bar(lparam) {
+            return;
+        }
         let command = self.command_at(self.element_index_at(lparam));
         self.pressed_command = command;
         if command != Some(SettingsCommand::RecordShortcut) {
@@ -393,7 +437,8 @@ impl SettingsWindow {
     fn on_mouse_released(&mut self, lparam: LPARAM) {
         let pressed_command = self.pressed_command.take();
         let pressed_action = self.pressed_action.take();
-        if pressed_action.is_some() {
+        let held_scroll_bar = self.held_scroll_bar_at_dip.take();
+        if pressed_action.is_some() || held_scroll_bar.is_some() {
             unsafe {
                 let _ = ReleaseCapture();
             }
@@ -409,7 +454,8 @@ impl SettingsWindow {
     }
 
     fn drag_pressed_action(&mut self, lparam: LPARAM) {
-        let y_dip = self.content_point(lparam).y;
+        // The pointer may be over the sidebar while the row is dragged.
+        let y_dip = self.client_point(lparam).y + self.scroll_offset_dip;
         let Some(pressed) = &mut self.pressed_action else {
             return;
         };
@@ -422,6 +468,7 @@ impl SettingsWindow {
         }
         let identifier = pressed.identifier;
         self.move_action(identifier, self.layout.action_position_at(y_dip));
+        self.reveal(SettingsCommand::ToggleAction(identifier));
         self.redraw();
     }
 
@@ -443,6 +490,7 @@ impl SettingsWindow {
             return;
         };
         match command {
+            SettingsCommand::ShowPage(page) => self.show_page(page),
             SettingsCommand::InstallUpdate => self.services.updater.start_download(),
             SettingsCommand::ToggleUpdateCheck => {
                 self.services.store.update(|settings| {
@@ -462,7 +510,7 @@ impl SettingsWindow {
                 }
             }
             SettingsCommand::ChooseLanguage => {
-                if let Some(language) = self.choose_language(self.layout.elements[index].bounds) {
+                if let Some(language) = self.choose_language(self.visible_bounds(index)) {
                     self.services.store.update(|settings| settings.language = language);
                     self.apply_window_title();
                     self.services.factories.set_text_locale(self.ui_text().locale_name);
@@ -495,11 +543,26 @@ impl SettingsWindow {
             SettingsCommand::ToggleAction(identifier) => {
                 self.services.store.update(|settings| settings.toggle_action(identifier));
             }
+            SettingsCommand::AddWebButton => {
+                if let Some(target) = self.choose_web_button(self.visible_bounds(index)) {
+                    self.services.store.update(|settings| settings.add_web_button(target));
+                }
+            }
+            SettingsCommand::EditWebButton(number) => {
+                if let Some(target) = self.edit_web_button(number) {
+                    self.services
+                        .store
+                        .update(|settings| settings.change_web_button(number, target));
+                }
+            }
+            SettingsCommand::RemoveWebButton(number) => {
+                self.services.store.update(|settings| settings.remove_web_button(number));
+            }
             SettingsCommand::RemoveApplication(index) => {
                 self.services.store.update(|settings| settings.include_application(index));
             }
             SettingsCommand::AddApplication => {
-                if let Some(name) = self.choose_application(self.layout.elements[index].bounds) {
+                if let Some(name) = self.choose_application(self.visible_bounds(index)) {
                     self.services.store.update(|settings| settings.exclude_application(&name));
                 }
             }
@@ -548,21 +611,36 @@ impl SettingsWindow {
                 is_selected: choice == current,
             })
             .collect();
-        let position = self.screen_position_below(dropdown_bounds);
-        let chosen = show_popup_menu(self.window, position, TPM_TOPALIGN, &entries)?;
+        let chosen = self.choose_from_menu(dropdown_bounds, &entries)?;
         choices.get(chosen).copied()
     }
 
-    fn screen_position_below(&self, bounds: LogicalRect) -> PhysicalPoint {
+    fn screen_bounds(&self, bounds: LogicalRect) -> PhysicalRect {
         let scale = self.dpi_scale();
-        let mut position = POINT {
-            x: scale.logical_to_physical_length(bounds.x),
-            y: scale.logical_to_physical_length(bounds.bottom() - self.scroll_offset_dip),
+        let corner = |x, y| {
+            let mut point = POINT {
+                x: scale.logical_to_physical_length(x),
+                y: scale.logical_to_physical_length(y),
+            };
+            unsafe {
+                let _ = ClientToScreen(self.window, &mut point);
+            }
+            PhysicalPoint::new(point.x, point.y)
         };
-        unsafe {
-            let _ = ClientToScreen(self.window, &mut position);
-        }
-        PhysicalPoint::new(position.x, position.y)
+        PhysicalRect::from_corners(
+            corner(bounds.x, bounds.y),
+            corner(bounds.right(), bounds.bottom()),
+        )
+    }
+
+    /// Opens a menu at the control with these bounds.
+    fn choose_from_menu(&self, control: LogicalRect, entries: &[MenuEntry]) -> Option<usize> {
+        let style = MenuStyle {
+            factories: &self.services.factories,
+            colors: self.theme_colors(),
+            is_dark: is_dark_theme_active(self.services.store.current().theme),
+        };
+        show_popup_menu(self.window, self.screen_bounds(control), &style, entries)
     }
 
     /// Opens the Windows color dialog, starting from the color in use.
@@ -584,6 +662,53 @@ impl SettingsWindow {
             .then(|| from_color_reference(dialog.rgbResult))
     }
 
+    /// Offers the sites that have no button yet, and a button of the user's own.
+    fn choose_web_button(&self, button_bounds: LogicalRect) -> Option<WebButtonTarget> {
+        let text = self.ui_text();
+        let sites: Vec<WebSite> = {
+            let settings = self.services.store.current();
+            let language = resolve_ui_language(settings.language);
+            let has_button = |site| {
+                let target = WebButtonTarget::Site(site);
+                settings.web_buttons().iter().any(|button| button.target == target)
+            };
+            WebSite::ALL
+                .into_iter()
+                .filter(|&site| site.is_offered_in(language) && !has_button(site))
+                .collect()
+        };
+        let mut entries: Vec<MenuEntry> =
+            sites.iter().map(|site| MenuEntry::IconItem(site.icon(), site.name(text))).collect();
+        if !entries.is_empty() {
+            entries.push(MenuEntry::Separator);
+        }
+        entries.push(MenuEntry::IconItem(GLYPH_EDIT, text.settings_own_button));
+
+        let chosen = self.choose_from_menu(button_bounds, &entries)?;
+        match sites.get(chosen) {
+            Some(&site) => Some(WebButtonTarget::Site(site)),
+            None => self.open_button_editor(None),
+        }
+    }
+
+    fn edit_web_button(&self, number: u32) -> Option<WebButtonTarget> {
+        let target = self.services.store.current().web_button(number)?.target.clone();
+        match target {
+            WebButtonTarget::Custom(page) => self.open_button_editor(Some(&page)),
+            WebButtonTarget::Site(_) => None,
+        }
+    }
+
+    fn open_button_editor(&self, existing: Option<&CustomPage>) -> Option<WebButtonTarget> {
+        let style = ButtonEditorStyle {
+            factories: &self.services.factories,
+            colors: self.theme_colors(),
+            is_dark: is_dark_theme_active(self.services.store.current().theme),
+            text: self.ui_text(),
+        };
+        edit_custom_page(self.window, &style, existing).map(WebButtonTarget::Custom)
+    }
+
     fn choose_application(&self, button_bounds: LogicalRect) -> Option<String> {
         let mut running = list_running_applications();
         running.retain(|name| !self.services.store.current().is_application_excluded(name));
@@ -594,8 +719,7 @@ impl SettingsWindow {
         entries.push(MenuEntry::Separator);
         entries.push(MenuEntry::Item(self.ui_text().settings_browse_application));
 
-        let position = self.screen_position_below(button_bounds);
-        let chosen = show_popup_menu(self.window, position, TPM_TOPALIGN, &entries)?;
+        let chosen = self.choose_from_menu(button_bounds, &entries)?;
         match running.into_iter().nth(chosen) {
             Some(name) => Some(name),
             None => self.browse_for_application(),
@@ -627,7 +751,9 @@ impl SettingsWindow {
             VK_TAB => {
                 let is_backwards = unsafe { GetKeyState(i32::from(VK_SHIFT.0)) } < 0;
                 self.focused_index = self.layout.next_focus(self.focused_index, is_backwards);
-                self.reveal_focused_element();
+                if let Some(command) = self.command_at(self.focused_index) {
+                    self.reveal(command);
+                }
                 self.redraw();
             }
             VK_SPACE | VK_RETURN => {
@@ -675,6 +801,7 @@ impl SettingsWindow {
             WM_ERASEBKGND => return Some(LRESULT(1)),
             WM_MOUSEMOVE => {
                 self.on_mouse_moved(lparam);
+                self.drag_scroll_bar(lparam);
                 self.drag_pressed_action(lparam);
                 self.update_mouse_cursor(lparam);
             }
@@ -692,6 +819,7 @@ impl SettingsWindow {
             }
             WM_CAPTURECHANGED => {
                 self.pressed_action = None;
+                self.held_scroll_bar_at_dip = None;
                 self.redraw();
             }
             WM_MOUSEWHEEL => {
@@ -703,7 +831,7 @@ impl SettingsWindow {
                 let (modifiers, virtual_key) = pressed_keys(lparam);
                 self.on_shortcut_pressed(modifiers, virtual_key);
             }
-            WM_APP_UPDATE_STATE_CHANGED => self.on_update_state_changed(),
+            WM_APP_UPDATE_STATE_CHANGED => self.rebuild_layout(),
             WM_KILLFOCUS => self.stop_recording_shortcut(),
             WM_KEYDOWN => {
                 if !self.on_key_pressed(VIRTUAL_KEY(wparam.0 as u16)) {
@@ -731,6 +859,8 @@ impl SettingsWindow {
 
     fn paint(&mut self) {
         let colors = self.theme_colors();
+        let scroll_offset = self.scroll_offset_dip;
+        let scroll_bar = self.scroll_bar();
         let dragged_action = self
             .pressed_action
             .as_ref()
@@ -738,7 +868,6 @@ impl SettingsWindow {
             .map(|pressed| SettingsCommand::ToggleAction(pressed.identifier));
         self.painter.paint(
             &self.services.factories,
-            -self.scroll_offset_dip,
             colors.window_background,
             |canvas| {
                 for (index, element) in self.layout.elements.iter().enumerate() {
@@ -746,11 +875,15 @@ impl SettingsWindow {
                         Some(_) => element.command == dragged_action,
                         None => self.hovered_index == Some(index),
                     };
-                    draw_element(canvas, element, is_hovered, &colors);
+                    let bounds = self.layout.visible_bounds(index, scroll_offset);
+                    draw_element(canvas, &element.visual, bounds, is_hovered, &colors);
+                }
+                if let Some(bar) = scroll_bar {
+                    bar.draw(canvas, scroll_offset, WINDOW_WIDTH_DIP, &colors);
                 }
                 if let Some(index) = self.focused_index {
                     canvas.stroke_rounded_rectangle(
-                        self.layout.elements[index].bounds,
+                        self.layout.visible_bounds(index, scroll_offset),
                         CONTROL_CORNER_RADIUS_DIP,
                         FOCUS_STROKE_WIDTH_DIP,
                         colors.accent,
@@ -762,37 +895,53 @@ impl SettingsWindow {
 }
 
 fn build_layout(
+    page: SettingsPage,
     services: &SettingsWindowServices,
     shortcut_field_state: ShortcutFieldState,
 ) -> SettingsLayout {
     let settings = services.store.current();
     let text = resolve_ui_text(settings.language);
-    let actions = services.action_registry.action_summaries(text, &settings.action_order);
+    let actions = services.action_registry.action_summaries(
+        text,
+        settings.web_buttons(),
+        &settings.action_order,
+    );
     let system_state = SystemState {
         starts_with_windows: starts_with_windows(),
         update: services.updater.state(),
     };
-    SettingsLayout::build(&settings, &actions, system_state, shortcut_field_state, text)
+    SettingsLayout::build(page, &settings, &actions, system_state, shortcut_field_state, text)
 }
 
 fn draw_element(
     canvas: &Direct2dCanvas<'_>,
-    element: &SettingsElement,
+    visual: &ElementVisual,
+    bounds: LogicalRect,
     is_hovered: bool,
     colors: &ThemeColors,
 ) {
-    let bounds = element.bounds;
-    let text_bounds = text_bounds(&element.visual, bounds);
+    let text_bounds = text_bounds(visual, bounds);
     let draw_label = |text: &str, bounds, font_size, is_bold, color, alignment| {
         canvas.draw_text(text, bounds, font_size, is_bold, color, alignment);
     };
-    match &element.visual {
-        ElementVisual::SectionTitle(text) => draw_label(
+    match visual {
+        ElementVisual::PageLink { page, title, is_selected } => {
+            draw_page_link(canvas, bounds, *page, *is_selected, is_hovered, colors);
+            draw_label(
+                title,
+                text_bounds,
+                LABEL_FONT_SIZE_DIP,
+                false,
+                colors.primary_text,
+                TextAlignment::Leading,
+            );
+        }
+        ElementVisual::PageTitle(text) => draw_label(
             text,
             bounds,
-            TITLE_FONT_SIZE_DIP,
+            PAGE_TITLE_FONT_SIZE_DIP,
             true,
-            colors.secondary_text,
+            colors.primary_text,
             TextAlignment::Leading,
         ),
         ElementVisual::Card => {
@@ -819,6 +968,14 @@ fn draw_element(
             );
         }
         ElementVisual::Hint(text) => draw_label(
+            text,
+            bounds,
+            HINT_FONT_SIZE_DIP,
+            false,
+            colors.secondary_text,
+            TextAlignment::Leading,
+        ),
+        ElementVisual::EmptyList(text) => draw_label(
             text,
             text_bounds,
             LABEL_FONT_SIZE_DIP,
@@ -847,13 +1004,9 @@ fn draw_element(
         ElementVisual::Swatch { color, is_selected } => {
             draw_swatch(canvas, bounds, *color, *is_selected || is_hovered, colors);
         }
+        ElementVisual::EditButton => draw_icon_button(canvas, GLYPH_EDIT, bounds, is_hovered, colors),
         ElementVisual::RemoveButton => {
-            if is_hovered {
-                let color = colors.hover_background;
-                canvas.fill_rounded_rectangle(bounds, CONTROL_CORNER_RADIUS_DIP, color);
-            }
-            let color = colors.secondary_text;
-            canvas.draw_centered_icon(GLYPH_REMOVE, bounds, TITLE_FONT_SIZE_DIP, color);
+            draw_icon_button(canvas, GLYPH_REMOVE, bounds, is_hovered, colors);
         }
         ElementVisual::Dropdown(text) => {
             draw_dropdown(canvas, bounds, is_hovered, colors);
@@ -889,6 +1042,50 @@ fn draw_element(
             );
         }
     }
+}
+
+fn draw_page_link(
+    canvas: &Direct2dCanvas<'_>,
+    bounds: LogicalRect,
+    page: SettingsPage,
+    is_selected: bool,
+    is_hovered: bool,
+    colors: &ThemeColors,
+) {
+    if is_selected {
+        canvas.fill_rounded_rectangle(bounds, CONTROL_CORNER_RADIUS_DIP, colors.card_background);
+        let mark = LogicalRect::new(
+            bounds.x,
+            bounds.y + (bounds.height - PAGE_MARK_HEIGHT_DIP) * 0.5,
+            PAGE_MARK_WIDTH_DIP,
+            PAGE_MARK_HEIGHT_DIP,
+        );
+        canvas.fill_rounded_rectangle(mark, PAGE_MARK_WIDTH_DIP * 0.5, colors.accent);
+    } else if is_hovered {
+        canvas.fill_rounded_rectangle(bounds, CONTROL_CORNER_RADIUS_DIP, colors.hover_background);
+    }
+    let glyph_bounds = LogicalRect::new(
+        bounds.x + PAGE_LINK_PADDING_DIP,
+        bounds.y,
+        GLYPH_FONT_SIZE_DIP,
+        bounds.height,
+    );
+    let color = accent_shade_for_theme(page.color(), colors);
+    canvas.draw_centered_icon(page.glyph(), glyph_bounds, GLYPH_FONT_SIZE_DIP, color);
+}
+
+fn draw_icon_button(
+    canvas: &Direct2dCanvas<'_>,
+    glyph: char,
+    bounds: LogicalRect,
+    is_hovered: bool,
+    colors: &ThemeColors,
+) {
+    if is_hovered {
+        let color = colors.hover_background;
+        canvas.fill_rounded_rectangle(bounds, CONTROL_CORNER_RADIUS_DIP, color);
+    }
+    canvas.draw_centered_icon(glyph, bounds, ROW_ICON_FONT_SIZE_DIP, colors.secondary_text);
 }
 
 fn draw_drag_grip(canvas: &Direct2dCanvas<'_>, bounds: LogicalRect, color: RgbaColor) {
@@ -973,7 +1170,10 @@ fn draw_shortcut_field(
 fn text_bounds(visual: &ElementVisual, bounds: LogicalRect) -> LogicalRect {
     let (leading, trailing) = match visual {
         ElementVisual::Label { glyph: Some(_), .. } => (LABEL_GLYPH_WIDTH_DIP, 0.0),
-        ElementVisual::Hint(_) => (ROW_PADDING_DIP, ROW_PADDING_DIP),
+        ElementVisual::PageLink { .. } => {
+            (PAGE_LINK_PADDING_DIP + LABEL_GLYPH_WIDTH_DIP, PAGE_LINK_PADDING_DIP * 0.5)
+        }
+        ElementVisual::EmptyList(_) => (ROW_PADDING_DIP, ROW_PADDING_DIP),
         ElementVisual::ShortcutField { .. } => (ROW_PADDING_DIP * 0.5, ROW_PADDING_DIP * 0.5),
         ElementVisual::Dropdown(_) => (ROW_PADDING_DIP * 0.75, LABEL_GLYPH_WIDTH_DIP),
         ElementVisual::AddButton(_) => {
@@ -1044,7 +1244,7 @@ fn draw_add_button(
         LABEL_GLYPH_WIDTH_DIP,
         bounds.height,
     );
-    canvas.draw_centered_icon(GLYPH_ADD, glyph_bounds, TITLE_FONT_SIZE_DIP, colors.primary_text);
+    canvas.draw_centered_icon(GLYPH_ADD, glyph_bounds, ROW_ICON_FONT_SIZE_DIP, colors.primary_text);
 }
 
 unsafe extern "system" fn settings_window_procedure(
@@ -1084,13 +1284,13 @@ mod tests {
     fn right_limit(layout: &SettingsLayout, index: usize) -> f32 {
         let element = &layout.elements[index];
         let area = text_bounds(&element.visual, element.bounds);
-        if !matches!(element.visual, ElementVisual::Label { .. }) {
+        if !matches!(element.visual, ElementVisual::Label { .. } | ElementVisual::Hint(_)) {
             return area.right();
         }
         layout
             .elements
             .iter()
-            .filter(|other| other.command.is_some())
+            .filter(|other| other.command.is_some() && !other.is_in_sidebar())
             .filter(|other| other.bounds.y < area.bottom() && other.bounds.bottom() > area.y)
             .map(|other| match other.visual {
                 ElementVisual::Toggle { .. } => toggle_track_bounds(other.bounds).x,
@@ -1109,24 +1309,35 @@ mod tests {
         for language in UiLanguage::ALL {
             let text = language.text();
             factories.set_text_locale(text.locale_name);
-            let actions = registry.action_summaries(text, &[]);
+            let mut settings = UserSettings::default();
+            for site in WebSite::ALL {
+                settings.add_web_button(WebButtonTarget::Site(site));
+            }
+            let actions = registry.action_summaries(text, settings.web_buttons(), &[]);
             for (state, update) in [
                 (ShortcutFieldState::Idle, UpdateState::NoneKnown),
                 (ShortcutFieldState::Waiting, UpdateState::Available(long_version)),
                 (ShortcutFieldState::Rejected, UpdateState::Downloading),
             ] {
                 let system_state = SystemState { starts_with_windows: false, update };
-                let settings = UserSettings::default();
-                let layout = SettingsLayout::build(&settings, &actions, system_state, state, text);
-                for (index, element) in layout.elements.iter().enumerate() {
+                let layouts = SettingsPage::ALL.map(|page| {
+                    SettingsLayout::build(page, &settings, &actions, system_state, state, text)
+                });
+                let elements = layouts.iter().flat_map(|layout| {
+                    let elements = layout.elements.iter().enumerate();
+                    elements.map(move |(index, element)| (layout, index, element))
+                });
+                for (layout, index, element) in elements {
                     let (label, font_size, is_bold) = match &element.visual {
-                        ElementVisual::SectionTitle(label) => (*label, TITLE_FONT_SIZE_DIP, true),
+                        ElementVisual::PageTitle(label) => (*label, PAGE_TITLE_FONT_SIZE_DIP, true),
+                        ElementVisual::Hint(label) => (*label, HINT_FONT_SIZE_DIP, false),
                         ElementVisual::Label { text, .. }
                         | ElementVisual::Dropdown(text)
                         | ElementVisual::ShortcutField { text, .. } => {
                             (text.as_str(), LABEL_FONT_SIZE_DIP, false)
                         }
-                        ElementVisual::Hint(label)
+                        ElementVisual::EmptyList(label)
+                        | ElementVisual::PageLink { title: label, .. }
                         | ElementVisual::AddButton(label)
                         | ElementVisual::Segment { text: label, .. } => {
                             (*label, LABEL_FONT_SIZE_DIP, false)
@@ -1134,7 +1345,7 @@ mod tests {
                         _ => continue,
                     };
                     let area = text_bounds(&element.visual, element.bounds);
-                    let available = right_limit(&layout, index) - area.x;
+                    let available = right_limit(layout, index) - area.x;
                     let width =
                         measure_single_line_text_width_dip(&factories, label, font_size, is_bold);
                     if width > available {

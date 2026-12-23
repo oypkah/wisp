@@ -5,6 +5,7 @@ use crate::actions::selection_action::{
 };
 use crate::constants::action_constants::ACTION_ID_CHANGE_CASE;
 use crate::constants::theme_palette::GLYPH_TEXT_CASE;
+use crate::domain::action_identifier::ActionIdentifier;
 use crate::domain::selection_context::SelectionContext;
 use crate::localization::ui_text::UiText;
 use crate::platform::user_locale::user_language_has_dotless_i;
@@ -80,7 +81,7 @@ impl ChangeCaseAction {
 }
 
 impl SelectionAction for ChangeCaseAction {
-    fn identifier(&self) -> &'static str {
+    fn identifier(&self) -> ActionIdentifier {
         ACTION_ID_CHANGE_CASE
     }
 

@@ -2,33 +2,53 @@
 
 use crate::actions::action_registry::ActionSummary;
 use crate::constants::theme_palette::{ACCENT_PRESETS, GLYPH_APPLICATION, RgbaColor};
+use crate::domain::action_identifier::ActionIdentifier;
 use crate::domain::ai_assistant::AiAssistant;
 use crate::domain::geometry::{LogicalPoint, LogicalRect};
 use crate::domain::keyboard_shortcut::KeyboardShortcut;
+use crate::domain::web_button::WebButtonTarget;
 use crate::localization::ui_language::LanguagePreference;
 use crate::localization::ui_text::{UiText, insert_version};
 use crate::rendering::form_controls::{choice_area, control_bounds, split_evenly};
+use crate::settings::settings_page::SettingsPage;
 use crate::settings::user_settings::{AccentPreference, ThemePreference, UserSettings};
 use crate::update::updater::UpdateState;
 
-pub const WINDOW_WIDTH_DIP: f32 = 460.0;
-const OUTER_PADDING_DIP: f32 = 18.0;
-const SECTION_TITLE_HEIGHT_DIP: f32 = 28.0;
-const SECTION_GAP_DIP: f32 = 12.0;
-/// Rows with a boxed control need more space than the rows of a list.
-const SETTING_ROW_HEIGHT_DIP: f32 = 46.0;
+pub const WINDOW_WIDTH_DIP: f32 = 820.0;
+pub const WINDOW_HEIGHT_DIP: f32 = 620.0;
+/// The list of pages, which stays in place while the page scrolls.
+pub const SIDEBAR_WIDTH_DIP: f32 = 204.0;
+const SIDEBAR_PADDING_DIP: f32 = 12.0;
+const PAGE_LINK_HEIGHT_DIP: f32 = 38.0;
+const PAGE_LINK_GAP_DIP: f32 = 3.0;
+const PAGE_PADDING_DIP: f32 = 24.0;
+const PAGE_WIDTH_DIP: f32 = WINDOW_WIDTH_DIP - SIDEBAR_WIDTH_DIP - PAGE_PADDING_DIP;
+const PAGE_TITLE_Y_DIP: f32 = 14.0;
+const PAGE_TITLE_HEIGHT_DIP: f32 = 36.0;
+const PAGE_HINT_HEIGHT_DIP: f32 = 20.0;
+const PAGE_CONTENT_Y_DIP: f32 = 86.0;
+const CARD_GAP_DIP: f32 = 5.0;
+const SETTING_ROW_HEIGHT_DIP: f32 = 60.0;
+const SETTING_LABEL_Y_DIP: f32 = 10.0;
+const SETTING_LABEL_HEIGHT_DIP: f32 = 21.0;
+const SETTING_HINT_HEIGHT_DIP: f32 = 18.0;
 const LIST_ROW_HEIGHT_DIP: f32 = 36.0;
+/// Above the button that adds a row to a list.
+const ADD_BUTTON_GAP_DIP: f32 = 12.0;
 const ROW_PADDING_DIP: f32 = 14.0;
 const GRIP_WIDTH_DIP: f32 = 20.0;
 const ACTION_LABEL_INDENT_DIP: f32 = 12.0;
 const SWATCH_WIDTH_DIP: f32 = 19.0;
 const SWATCH_GROUP_GAP_DIP: f32 = 6.0;
-const REMOVE_BUTTON_SIZE_DIP: f32 = 26.0;
+const ICON_BUTTON_SIZE_DIP: f32 = 26.0;
+/// Between the last icon button of a row and the end of the row.
+const TOGGLE_AREA_WIDTH_DIP: f32 = 58.0;
 const ADD_BUTTON_WIDTH_DIP: f32 = 190.0;
 const ADD_BUTTON_HEIGHT_DIP: f32 = 30.0;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum SettingsCommand {
+    ShowPage(SettingsPage),
     InstallUpdate,
     ToggleStartup,
     ToggleUpdateCheck,
@@ -38,7 +58,10 @@ pub enum SettingsCommand {
     SelectTheme(ThemePreference),
     SelectAccent(AccentPreference),
     ChooseCustomAccent,
-    ToggleAction(&'static str),
+    ToggleAction(ActionIdentifier),
+    AddWebButton,
+    EditWebButton(u32),
+    RemoveWebButton(u32),
     RemoveApplication(usize),
     AddApplication,
 }
@@ -67,10 +90,14 @@ impl ShortcutFieldState {
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum ElementVisual {
-    SectionTitle(&'static str),
+    PageLink { page: SettingsPage, title: &'static str, is_selected: bool },
+    PageTitle(&'static str),
     Card,
     Label { glyph: Option<char>, text: String },
+    /// Smaller text that explains the page or the label above it.
     Hint(&'static str),
+    /// Stands in a list that has no rows yet.
+    EmptyList(&'static str),
     /// Covers its whole row, so clicking the label works too.
     Toggle { is_on: bool },
     /// Shows that the row can be dragged to another place.
@@ -82,6 +109,7 @@ pub enum ElementVisual {
     Segment { text: &'static str, is_selected: bool },
     /// Without a color, it offers to pick one.
     Swatch { color: Option<RgbaColor>, is_selected: bool },
+    EditButton,
     RemoveButton,
     AddButton(&'static str),
 }
@@ -93,6 +121,13 @@ pub struct SettingsElement {
     pub command: Option<SettingsCommand>,
 }
 
+impl SettingsElement {
+    /// Stays in place while the page scrolls.
+    pub fn is_in_sidebar(&self) -> bool {
+        self.bounds.x < SIDEBAR_WIDTH_DIP
+    }
+}
+
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct SettingsLayout {
     pub elements: Vec<SettingsElement>,
@@ -101,6 +136,7 @@ pub struct SettingsLayout {
 
 impl SettingsLayout {
     pub fn build(
+        page: SettingsPage,
         settings: &UserSettings,
         actions: &[ActionSummary],
         system_state: SystemState,
@@ -108,66 +144,56 @@ impl SettingsLayout {
         text: &'static UiText,
     ) -> Self {
         let mut builder = LayoutBuilder::new(text);
-
-        builder.add_update_card(system_state.update);
-
-        builder.begin_section(text.settings_section_general, 4, SETTING_ROW_HEIGHT_DIP);
-        builder.add_toggle_row(
-            text.settings_start_with_windows,
-            system_state.starts_with_windows,
-            SettingsCommand::ToggleStartup,
-        );
-        builder.add_toggle_row(
-            text.settings_check_for_updates,
-            !settings.is_update_check_disabled,
-            SettingsCommand::ToggleUpdateCheck,
-        );
-        builder.add_shortcut_row(settings.screen_text_shortcut, shortcut_field_state);
-        builder.add_assistant_row(settings.assistant);
-
-        builder.begin_section(text.settings_section_appearance, 3, SETTING_ROW_HEIGHT_DIP);
-        builder.add_language_row(settings.language);
-        builder.add_theme_row(settings.theme);
-        builder.add_accent_row(settings.accent);
-
-        builder.begin_section(text.settings_section_buttons, actions.len(), LIST_ROW_HEIGHT_DIP);
-        for action in actions {
-            builder.add_action_row(action, settings.is_action_enabled(action.identifier));
+        builder.add_page_links(page);
+        builder.add_page_heading(page);
+        match page {
+            SettingsPage::General => {
+                builder.add_general_page(settings, system_state, shortcut_field_state);
+            }
+            SettingsPage::Appearance => {
+                builder.add_language_row(settings.language);
+                builder.add_theme_row(settings.theme);
+                builder.add_accent_row(settings.accent);
+            }
+            SettingsPage::Buttons => builder.add_buttons_page(settings, actions),
+            SettingsPage::Applications => {
+                builder.add_applications_page(settings.excluded_applications());
+            }
         }
-
-        let excluded = settings.excluded_applications();
-        let excluded_row_count = excluded.len().max(1);
-        builder.begin_section(
-            text.settings_section_excluded,
-            excluded_row_count,
-            LIST_ROW_HEIGHT_DIP,
-        );
-        if excluded.is_empty() {
-            let row = builder.next_row();
-            let hint = ElementVisual::Hint(text.settings_no_excluded_applications);
-            builder.add(row, hint, None);
-        }
-        for (index, name) in excluded.iter().enumerate() {
-            builder.add_application_row(index, name);
-        }
-        builder.add_application_button();
         builder.finish()
     }
 
+    /// The topmost control, because some rows are controls with others on them.
     pub fn interactive_index_at(&self, point: LogicalPoint) -> Option<usize> {
         self.elements
             .iter()
-            .position(|element| element.command.is_some() && element.bounds.contains(point))
+            .rposition(|element| element.command.is_some() && element.bounds.contains(point))
     }
 
-    fn action_rows(&self) -> impl Iterator<Item = (&'static str, LogicalRect)> {
+    pub fn index_of(&self, command: SettingsCommand) -> Option<usize> {
+        self.elements.iter().position(|element| element.command == Some(command))
+    }
+
+    /// Where an element appears in the window.
+    pub fn visible_bounds(&self, index: usize, scroll_offset_dip: f32) -> LogicalRect {
+        let element = &self.elements[index];
+        let bounds = element.bounds;
+        if element.is_in_sidebar() {
+            bounds
+        } else {
+            let y = bounds.y - scroll_offset_dip;
+            LogicalRect::new(bounds.x, y, bounds.width, bounds.height)
+        }
+    }
+
+    fn action_rows(&self) -> impl Iterator<Item = (ActionIdentifier, LogicalRect)> {
         self.elements.iter().filter_map(|element| match element.command {
             Some(SettingsCommand::ToggleAction(identifier)) => Some((identifier, element.bounds)),
             _ => None,
         })
     }
 
-    pub fn listed_actions(&self) -> Vec<&'static str> {
+    pub fn listed_actions(&self) -> Vec<ActionIdentifier> {
         self.action_rows().map(|(identifier, _)| identifier).collect()
     }
 
@@ -206,7 +232,7 @@ struct LayoutBuilder {
     text: &'static UiText,
     elements: Vec<SettingsElement>,
     cursor_y_dip: f32,
-    /// Belongs to the section begun last.
+    /// Belongs to the card begun last.
     row_height_dip: f32,
 }
 
@@ -215,7 +241,7 @@ impl LayoutBuilder {
         Self {
             text,
             elements: Vec::new(),
-            cursor_y_dip: 0.0,
+            cursor_y_dip: PAGE_CONTENT_Y_DIP,
             row_height_dip: LIST_ROW_HEIGHT_DIP,
         }
     }
@@ -233,37 +259,111 @@ impl LayoutBuilder {
         });
     }
 
-    fn begin_section(&mut self, title: &'static str, row_count: usize, row_height_dip: f32) {
-        self.cursor_y_dip += SECTION_GAP_DIP;
-        let width = WINDOW_WIDTH_DIP - 2.0 * OUTER_PADDING_DIP;
-        let title_bounds = LogicalRect::new(
-            OUTER_PADDING_DIP,
-            self.cursor_y_dip,
-            width,
-            SECTION_TITLE_HEIGHT_DIP,
+    fn add_page_links(&mut self, selected: SettingsPage) {
+        for (index, page) in SettingsPage::ALL.into_iter().enumerate() {
+            let step = PAGE_LINK_HEIGHT_DIP + PAGE_LINK_GAP_DIP;
+            let bounds = LogicalRect::new(
+                SIDEBAR_PADDING_DIP,
+                PAGE_TITLE_Y_DIP + step * index as f32,
+                SIDEBAR_WIDTH_DIP - 2.0 * SIDEBAR_PADDING_DIP,
+                PAGE_LINK_HEIGHT_DIP,
+            );
+            let visual = ElementVisual::PageLink {
+                page,
+                title: page.title(self.text),
+                is_selected: page == selected,
+            };
+            self.add(bounds, visual, Some(SettingsCommand::ShowPage(page)));
+        }
+    }
+
+    fn add_page_heading(&mut self, page: SettingsPage) {
+        let line = |y, height| LogicalRect::new(SIDEBAR_WIDTH_DIP, y, PAGE_WIDTH_DIP, height);
+        let title = ElementVisual::PageTitle(page.title(self.text));
+        self.add(line(PAGE_TITLE_Y_DIP, PAGE_TITLE_HEIGHT_DIP), title, None);
+        let hint_y = PAGE_TITLE_Y_DIP + PAGE_TITLE_HEIGHT_DIP;
+        let hint = ElementVisual::Hint(page.hint(self.text));
+        self.add(line(hint_y, PAGE_HINT_HEIGHT_DIP), hint, None);
+    }
+
+    fn add_general_page(
+        &mut self,
+        settings: &UserSettings,
+        system_state: SystemState,
+        shortcut_field_state: ShortcutFieldState,
+    ) {
+        let text = self.text;
+        self.add_update_card(system_state.update);
+        self.add_toggle_row(
+            text.settings_start_with_windows,
+            text.settings_hint_start_with_windows,
+            system_state.starts_with_windows,
+            SettingsCommand::ToggleStartup,
         );
-        self.add(title_bounds, ElementVisual::SectionTitle(title), None);
-        self.cursor_y_dip += SECTION_TITLE_HEIGHT_DIP;
-        self.begin_card(row_count, row_height_dip);
+        self.add_toggle_row(
+            text.settings_check_for_updates,
+            text.settings_hint_check_for_updates,
+            !settings.is_update_check_disabled,
+            SettingsCommand::ToggleUpdateCheck,
+        );
+        self.add_shortcut_row(settings.screen_text_shortcut, shortcut_field_state);
+        self.add_assistant_row(settings.assistant);
+    }
+
+    fn add_buttons_page(&mut self, settings: &UserSettings, actions: &[ActionSummary]) {
+        self.begin_card(actions.len(), LIST_ROW_HEIGHT_DIP);
+        for action in actions {
+            self.add_action_row(action, settings.is_action_enabled(action.identifier));
+            if let ActionIdentifier::WebButton(number) = action.identifier {
+                let is_custom = settings
+                    .web_button(number)
+                    .is_some_and(|button| matches!(button.target, WebButtonTarget::Custom(_)));
+                self.add_web_button_controls(number, is_custom);
+            }
+        }
+        self.add_button(self.text.settings_add_button, SettingsCommand::AddWebButton);
+    }
+
+    fn add_applications_page(&mut self, excluded: &[String]) {
+        self.begin_card(excluded.len().max(1), LIST_ROW_HEIGHT_DIP);
+        if excluded.is_empty() {
+            let row = self.next_row();
+            let note = ElementVisual::EmptyList(self.text.settings_no_excluded_applications);
+            self.add(row, note, None);
+        }
+        for (index, name) in excluded.iter().enumerate() {
+            self.add_application_row(index, name);
+        }
+        self.add_button(self.text.settings_add_application, SettingsCommand::AddApplication);
     }
 
     fn begin_card(&mut self, row_count: usize, row_height_dip: f32) {
         self.row_height_dip = row_height_dip;
-        let width = WINDOW_WIDTH_DIP - 2.0 * OUTER_PADDING_DIP;
-        let card_height = row_height_dip * row_count as f32;
-        let card_bounds =
-            LogicalRect::new(OUTER_PADDING_DIP, self.cursor_y_dip, width, card_height);
+        let card_bounds = LogicalRect::new(
+            SIDEBAR_WIDTH_DIP,
+            self.cursor_y_dip,
+            PAGE_WIDTH_DIP,
+            row_height_dip * row_count as f32,
+        );
         self.add(card_bounds, ElementVisual::Card, None);
     }
 
     fn next_row(&mut self) -> LogicalRect {
         let row = LogicalRect::new(
-            OUTER_PADDING_DIP,
+            SIDEBAR_WIDTH_DIP,
             self.cursor_y_dip,
-            WINDOW_WIDTH_DIP - 2.0 * OUTER_PADDING_DIP,
+            PAGE_WIDTH_DIP,
             self.row_height_dip,
         );
         self.cursor_y_dip += self.row_height_dip;
+        row
+    }
+
+    /// A single setting has a card of its own.
+    fn next_setting_card(&mut self) -> LogicalRect {
+        self.begin_card(1, SETTING_ROW_HEIGHT_DIP);
+        let row = self.next_row();
+        self.cursor_y_dip += CARD_GAP_DIP;
         row
     }
 
@@ -272,27 +372,38 @@ impl LayoutBuilder {
         if update == UpdateState::NoneKnown {
             return;
         }
-        self.cursor_y_dip += OUTER_PADDING_DIP;
-        self.begin_card(1, SETTING_ROW_HEIGHT_DIP);
+        let row = self.next_setting_card();
         if let UpdateState::Available(version) = update {
-            let label = insert_version(self.text.settings_update_available, version);
-            let bounds = self.add_setting_row(&label);
+            self.add_label(row, None, &insert_version(self.text.settings_update_available, version));
             let button = ElementVisual::Segment {
                 text: self.text.settings_install_update,
                 is_selected: true,
             };
+            let bounds = control_bounds(row, row.right() - ROW_PADDING_DIP);
             self.add(bounds, button, Some(SettingsCommand::InstallUpdate));
         } else {
-            let row = self.next_row();
             self.add_label(row, None, self.text.settings_update_downloading);
         }
     }
 
-    /// Adds a row with a label and returns the place of its control.
-    fn add_setting_row(&mut self, label: &str) -> LogicalRect {
-        let row = self.next_row();
-        self.add_label(row, None, label);
+    /// Adds a card with a label and returns the place of its control.
+    fn add_setting_row(&mut self, label: &str, hint: &'static str) -> LogicalRect {
+        let row = self.next_setting_card();
+        self.add_label_with_hint(row, label, hint);
         control_bounds(row, row.right() - ROW_PADDING_DIP)
+    }
+
+    fn add_label_with_hint(&mut self, row: LogicalRect, label: &str, hint: &'static str) {
+        let label_y = row.y + SETTING_LABEL_Y_DIP;
+        let label_row = LogicalRect::new(row.x, label_y, row.width, SETTING_LABEL_HEIGHT_DIP);
+        self.add_label(label_row, None, label);
+        let hint_bounds = LogicalRect::new(
+            row.x + ROW_PADDING_DIP,
+            label_row.bottom(),
+            row.width - 2.0 * ROW_PADDING_DIP,
+            SETTING_HINT_HEIGHT_DIP,
+        );
+        self.add(hint_bounds, ElementVisual::Hint(hint), None);
     }
 
     fn add_label(&mut self, row: LogicalRect, glyph: Option<char>, text: &str) {
@@ -306,10 +417,16 @@ impl LayoutBuilder {
         self.add(bounds, ElementVisual::Label { glyph, text }, None);
     }
 
-    fn add_toggle_row(&mut self, label: &str, is_on: bool, command: SettingsCommand) {
-        let row = self.next_row();
+    fn add_toggle_row(
+        &mut self,
+        label: &str,
+        hint: &'static str,
+        is_on: bool,
+        command: SettingsCommand,
+    ) {
+        let row = self.next_setting_card();
         self.add(row, ElementVisual::Toggle { is_on }, Some(command));
-        self.add_label(row, None, label);
+        self.add_label_with_hint(row, label, hint);
     }
 
     fn add_action_row(&mut self, action: &ActionSummary, is_on: bool) {
@@ -318,17 +435,45 @@ impl LayoutBuilder {
         self.add(row, ElementVisual::Toggle { is_on }, Some(command));
         let grip = LogicalRect::new(row.x, row.y, GRIP_WIDTH_DIP, row.height);
         self.add(grip, ElementVisual::DragGrip, None);
+        // The user chooses these names, so they can be too long.
+        let controls_width = match action.identifier {
+            ActionIdentifier::BuiltIn(_) => 0.0,
+            ActionIdentifier::WebButton(_) => TOGGLE_AREA_WIDTH_DIP + 2.0 * ICON_BUTTON_SIZE_DIP,
+        };
         let label_row = LogicalRect::new(
             row.x + ACTION_LABEL_INDENT_DIP,
             row.y,
-            row.width - ACTION_LABEL_INDENT_DIP,
+            row.width - ACTION_LABEL_INDENT_DIP - controls_width,
             row.height,
         );
-        self.add_label(label_row, Some(action.glyph), action.label);
+        self.add_label(label_row, Some(action.glyph), &action.label);
+    }
+
+    /// Placed on the row added last.
+    fn add_web_button_controls(&mut self, number: u32, is_custom: bool) {
+        let row_y = self.cursor_y_dip - self.row_height_dip;
+        let mut right = SIDEBAR_WIDTH_DIP + PAGE_WIDTH_DIP - TOGGLE_AREA_WIDTH_DIP;
+        let mut add_button = |visual, command| {
+            right -= ICON_BUTTON_SIZE_DIP;
+            let bounds = LogicalRect::new(
+                right,
+                row_y + (self.row_height_dip - ICON_BUTTON_SIZE_DIP) * 0.5,
+                ICON_BUTTON_SIZE_DIP,
+                ICON_BUTTON_SIZE_DIP,
+            );
+            self.add(bounds, visual, Some(command));
+        };
+        add_button(ElementVisual::RemoveButton, SettingsCommand::RemoveWebButton(number));
+        if is_custom {
+            add_button(ElementVisual::EditButton, SettingsCommand::EditWebButton(number));
+        }
     }
 
     fn add_shortcut_row(&mut self, shortcut: KeyboardShortcut, state: ShortcutFieldState) {
-        let bounds = self.add_setting_row(self.text.label_read_screen_text);
+        let bounds = self.add_setting_row(
+            self.text.label_read_screen_text,
+            self.text.settings_hint_read_screen_text,
+        );
         let visual = ElementVisual::ShortcutField {
             text: match state {
                 ShortcutFieldState::Idle => shortcut.to_string(),
@@ -341,7 +486,10 @@ impl LayoutBuilder {
     }
 
     fn add_language_row(&mut self, preference: LanguagePreference) {
-        let bounds = self.add_setting_row(self.text.settings_language);
+        let bounds = self.add_setting_row(
+            self.text.settings_language,
+            self.text.settings_hint_language,
+        );
         let language_name = self.text.language_name;
         let chosen = match preference {
             LanguagePreference::System => {
@@ -357,9 +505,10 @@ impl LayoutBuilder {
     fn add_segments_row<const COUNT: usize>(
         &mut self,
         label: &str,
+        hint: &'static str,
         options: [(&'static str, bool, SettingsCommand); COUNT],
     ) {
-        let control = self.add_setting_row(label);
+        let control = self.add_setting_row(label, hint);
         self.add(control, ElementVisual::ChoiceBox, None);
         let places = split_evenly::<COUNT>(choice_area(control));
         for ((text, is_selected, command), bounds) in options.into_iter().zip(places) {
@@ -372,7 +521,11 @@ impl LayoutBuilder {
             let command = SettingsCommand::SelectAssistant(assistant);
             (assistant.display_name(), assistant == selected, command)
         });
-        self.add_segments_row(self.text.settings_assistant, options);
+        self.add_segments_row(
+            self.text.settings_assistant,
+            self.text.settings_hint_assistant,
+            options,
+        );
     }
 
     fn add_theme_row(&mut self, selected: ThemePreference) {
@@ -382,11 +535,16 @@ impl LayoutBuilder {
             (self.text.settings_theme_dark, ThemePreference::Dark),
         ]
         .map(|(text, theme)| (text, theme == selected, SettingsCommand::SelectTheme(theme)));
-        self.add_segments_row(self.text.settings_theme, options);
+        self.add_segments_row(
+            self.text.settings_theme,
+            self.text.settings_hint_theme,
+            options,
+        );
     }
 
     fn add_accent_row(&mut self, selected: AccentPreference) {
-        let control = self.add_setting_row(self.text.settings_accent);
+        let control =
+            self.add_setting_row(self.text.settings_accent, self.text.settings_hint_accent);
         self.add(control, ElementVisual::ChoiceBox, None);
         let area = choice_area(control);
 
@@ -436,32 +594,31 @@ impl LayoutBuilder {
         let row = self.next_row();
         self.add_label(row, Some(GLYPH_APPLICATION), name);
         let bounds = LogicalRect::new(
-            row.right() - ROW_PADDING_DIP - REMOVE_BUTTON_SIZE_DIP,
-            row.y + (row.height - REMOVE_BUTTON_SIZE_DIP) * 0.5,
-            REMOVE_BUTTON_SIZE_DIP,
-            REMOVE_BUTTON_SIZE_DIP,
+            row.right() - ROW_PADDING_DIP - ICON_BUTTON_SIZE_DIP,
+            row.y + (row.height - ICON_BUTTON_SIZE_DIP) * 0.5,
+            ICON_BUTTON_SIZE_DIP,
+            ICON_BUTTON_SIZE_DIP,
         );
         let command = SettingsCommand::RemoveApplication(index);
         self.add(bounds, ElementVisual::RemoveButton, Some(command));
     }
 
-    fn add_application_button(&mut self) {
-        self.cursor_y_dip += SECTION_GAP_DIP;
+    fn add_button(&mut self, label: &'static str, command: SettingsCommand) {
+        self.cursor_y_dip += ADD_BUTTON_GAP_DIP;
         let bounds = LogicalRect::new(
-            OUTER_PADDING_DIP,
+            SIDEBAR_WIDTH_DIP,
             self.cursor_y_dip,
             ADD_BUTTON_WIDTH_DIP,
             ADD_BUTTON_HEIGHT_DIP,
         );
-        let visual = ElementVisual::AddButton(self.text.settings_add_application);
-        self.add(bounds, visual, Some(SettingsCommand::AddApplication));
+        self.add(bounds, ElementVisual::AddButton(label), Some(command));
         self.cursor_y_dip += ADD_BUTTON_HEIGHT_DIP;
     }
 
     fn finish(self) -> SettingsLayout {
         SettingsLayout {
             elements: self.elements,
-            content_height_dip: self.cursor_y_dip + OUTER_PADDING_DIP,
+            content_height_dip: self.cursor_y_dip + PAGE_PADDING_DIP,
         }
     }
 }
@@ -469,6 +626,7 @@ impl LayoutBuilder {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::domain::web_button::{ButtonCondition, CustomPage, WebSite};
     use crate::localization::english::ENGLISH;
     use crate::update::release::ReleaseVersion;
 
@@ -476,11 +634,15 @@ mod tests {
         starts_with_windows: false,
         update: UpdateState::NoneKnown,
     };
-    const ACTIONS: [ActionSummary; 1] = [ActionSummary {
-        identifier: "copy_text",
-        label: "Copy",
-        glyph: 'c',
-    }];
+    const COPY_TEXT: ActionIdentifier = ActionIdentifier::BuiltIn("copy_text");
+
+    fn summary(identifier: ActionIdentifier) -> ActionSummary {
+        ActionSummary {
+            identifier,
+            label: "Copy".to_string(),
+            glyph: 'c',
+        }
+    }
 
     fn command_at_center_of(
         layout: &SettingsLayout,
@@ -503,12 +665,20 @@ mod tests {
         let mut settings = UserSettings::default();
         settings.exclude_application("KeePass.exe");
         settings.exclude_application("Photoshop.exe");
+        settings.add_web_button(WebButtonTarget::Site(WebSite::YouTube));
+        let page = CustomPage::try_new("Orders", "a.com/{text}", ButtonCondition::AnyText);
+        settings.add_web_button(WebButtonTarget::Custom(page.expect("a page")));
+        let actions = [COPY_TEXT, ActionIdentifier::WebButton(1), ActionIdentifier::WebButton(2)]
+            .map(summary);
         let version = ReleaseVersion::parse("1.2.3").expect("a version");
         let system_state = SystemState {
             update: UpdateState::Available(version),
             ..NOTHING_NEW
         };
-        let layout = SettingsLayout::build(&settings, &ACTIONS, system_state, ShortcutFieldState::Idle, &ENGLISH);
+        let layouts = SettingsPage::ALL.map(|page| {
+            let idle = ShortcutFieldState::Idle;
+            SettingsLayout::build(page, &settings, &actions, system_state, idle, &ENGLISH)
+        });
         for command in [
             SettingsCommand::InstallUpdate,
             SettingsCommand::ToggleStartup,
@@ -520,11 +690,23 @@ mod tests {
             SettingsCommand::SelectAccent(AccentPreference::System),
             SettingsCommand::SelectAccent(AccentPreference::Fixed(ACCENT_PRESETS[0])),
             SettingsCommand::ChooseCustomAccent,
-            SettingsCommand::ToggleAction("copy_text"),
+            SettingsCommand::ToggleAction(COPY_TEXT),
+            SettingsCommand::ToggleAction(ActionIdentifier::WebButton(2)),
+            SettingsCommand::RemoveWebButton(1),
+            SettingsCommand::EditWebButton(2),
+            SettingsCommand::RemoveWebButton(2),
+            SettingsCommand::AddWebButton,
             SettingsCommand::RemoveApplication(1),
             SettingsCommand::AddApplication,
         ] {
-            assert_eq!(command_at_center_of(&layout, command), Some(command));
+            let mut reached = layouts.iter().map(|layout| command_at_center_of(layout, command));
+            assert!(reached.any(|reached| reached == Some(command)), "{command:?}");
+        }
+        for page in SettingsPage::ALL {
+            let show_page = Some(SettingsCommand::ShowPage(page));
+            for layout in &layouts {
+                assert_eq!(command_at_center_of(layout, SettingsCommand::ShowPage(page)), show_page);
+            }
         }
     }
 
@@ -535,24 +717,30 @@ mod tests {
             ..NOTHING_NEW
         };
         let settings = UserSettings::default();
-        let layout = SettingsLayout::build(&settings, &ACTIONS, system_state, ShortcutFieldState::Idle, &ENGLISH);
+        let layout = SettingsLayout::build(
+            SettingsPage::General,
+            &settings,
+            &[],
+            system_state,
+            ShortcutFieldState::Idle,
+            &ENGLISH,
+        );
         assert_eq!(command_at_center_of(&layout, SettingsCommand::InstallUpdate), None);
     }
 
     #[test]
     fn dragging_reaches_every_position_and_stops_at_the_ends() {
-        let actions = ["first", "second", "third"].map(|identifier| ActionSummary {
-            identifier,
-            ..ACTIONS[0]
-        });
+        let identifiers = ["first", "second", "third"].map(ActionIdentifier::BuiltIn);
+        let actions = identifiers.map(summary);
         let layout = SettingsLayout::build(
+            SettingsPage::Buttons,
             &UserSettings::default(),
             &actions,
             NOTHING_NEW,
             ShortcutFieldState::Idle,
             &ENGLISH,
         );
-        assert_eq!(layout.listed_actions(), ["first", "second", "third"]);
+        assert_eq!(layout.listed_actions(), identifiers);
         for (position, (_, bounds)) in layout.action_rows().enumerate() {
             let center_y = bounds.y + bounds.height * 0.5;
             assert_eq!(layout.action_position_at(center_y), position);
@@ -575,7 +763,14 @@ mod tests {
         ] {
             let mut settings = UserSettings::default();
             settings.accent = accent;
-            let layout = SettingsLayout::build(&settings, &ACTIONS, NOTHING_NEW, ShortcutFieldState::Idle, &ENGLISH);
+            let layout = SettingsLayout::build(
+                SettingsPage::Appearance,
+                &settings,
+                &[],
+                NOTHING_NEW,
+                ShortcutFieldState::Idle,
+                &ENGLISH,
+            );
             let selected: Vec<Option<SettingsCommand>> = layout
                 .elements
                 .iter()
@@ -601,8 +796,9 @@ mod tests {
     #[test]
     fn tab_visits_every_control_and_wraps_around() {
         let layout = SettingsLayout::build(
+            SettingsPage::Buttons,
             &UserSettings::default(),
-            &ACTIONS,
+            &[summary(COPY_TEXT)],
             NOTHING_NEW,
             ShortcutFieldState::Idle,
             &ENGLISH,
@@ -610,9 +806,9 @@ mod tests {
         let command = |index: Option<usize>| index.and_then(|index| layout.elements[index].command);
 
         let first = layout.next_focus(None, false);
-        assert_eq!(command(first), Some(SettingsCommand::ToggleStartup));
+        assert_eq!(command(first), Some(SettingsCommand::ShowPage(SettingsPage::General)));
         let last = layout.next_focus(first, true);
-        assert_eq!(command(last), Some(SettingsCommand::AddApplication));
+        assert_eq!(command(last), Some(SettingsCommand::AddWebButton));
         assert_eq!(layout.next_focus(last, false), first);
     }
 }

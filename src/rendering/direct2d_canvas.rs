@@ -11,15 +11,16 @@ use windows::Win32::Graphics::Direct2D::{
 use windows::Win32::Graphics::DirectWrite::{
     DWRITE_FONT_STRETCH_NORMAL, DWRITE_FONT_STYLE_NORMAL, DWRITE_FONT_WEIGHT,
     DWRITE_MEASURING_MODE_NATURAL, DWRITE_PARAGRAPH_ALIGNMENT_CENTER,
-    DWRITE_TEXT_ALIGNMENT_CENTER, DWRITE_TEXT_ALIGNMENT_LEADING, DWRITE_WORD_WRAPPING_NO_WRAP,
-    DWRITE_WORD_WRAPPING_WRAP, IDWriteTextFormat,
+    DWRITE_TEXT_ALIGNMENT_CENTER, DWRITE_TEXT_ALIGNMENT_LEADING, DWRITE_TEXT_ALIGNMENT_TRAILING,
+    DWRITE_WORD_WRAPPING_NO_WRAP, DWRITE_WORD_WRAPPING_WRAP, IDWriteTextFormat,
 };
 use windows::Win32::System::WinRT::Composition::ICompositionDrawingSurfaceInterop;
 use windows::core::{Interface, PCWSTR, Result};
 
 use crate::constants::layout_metrics::STANDARD_WINDOWS_DPI;
 use crate::constants::theme_palette::{
-    FONT_WEIGHT_REGULAR, FONT_WEIGHT_SEMIBOLD, ICON_FONT_FAMILY, PILL_BORDER_STROKE_WIDTH_DIP,
+    FONT_WEIGHT_REGULAR, FONT_WEIGHT_SEMIBOLD, ICON_FONT_CHARACTERS, ICON_FONT_FAMILY,
+    PILL_BORDER_STROKE_WIDTH_DIP,
     RgbaColor, UI_TEXT_FONT_FAMILY,
 };
 use crate::domain::bubble_shape::BubbleShape;
@@ -33,6 +34,7 @@ const INITIAL_BRUSH_COLOR: RgbaColor = RgbaColor::new(0, 0, 0, 0xFF);
 pub enum TextAlignment {
     Leading,
     Center,
+    Trailing,
 }
 
 pub struct Direct2dCanvas<'a> {
@@ -93,7 +95,6 @@ impl<'a> Direct2dCanvas<'a> {
         window_target: &ID2D1HwndRenderTarget,
         factories: &'a DrawingFactories,
         dpi_scale: DpiScale,
-        origin_y_dip: f32,
         background: RgbaColor,
         draw_callback: impl FnOnce(&Direct2dCanvas<'a>),
     ) -> Result<()> {
@@ -101,11 +102,8 @@ impl<'a> Direct2dCanvas<'a> {
             let canvas = Self::new(window_target.cast()?, factories)?;
             let scale_factor = dpi_scale.factor();
             canvas.render_target.BeginDraw();
-            canvas.render_target.SetTransform(&scale_and_translate(
-                scale_factor,
-                0.0,
-                origin_y_dip * scale_factor,
-            ));
+            let transform = scale_and_translate(scale_factor, 0.0, 0.0);
+            canvas.render_target.SetTransform(&transform);
             canvas.render_target.Clear(Some(&convert_to_d2d_color(background)));
             draw_callback(&canvas);
             canvas.render_target.EndDraw(None, None)
@@ -235,6 +233,8 @@ impl<'a> Direct2dCanvas<'a> {
         }
     }
 
+    /// Icons are characters of the icon font. Any other character is drawn as a
+    /// letter, which buttons without an icon of their own use.
     pub fn draw_centered_icon(
         &self,
         glyph: char,
@@ -244,11 +244,16 @@ impl<'a> Direct2dCanvas<'a> {
     ) {
         let mut buffer = [0u8; 4];
         let glyph_text = glyph.encode_utf8(&mut buffer);
+        let (font_family, font_weight) = if ICON_FONT_CHARACTERS.contains(&glyph) {
+            (ICON_FONT_FAMILY, FONT_WEIGHT_REGULAR)
+        } else {
+            (UI_TEXT_FONT_FAMILY, FONT_WEIGHT_SEMIBOLD)
+        };
         if let Ok(format) = create_text_format(
             self.factories,
-            ICON_FONT_FAMILY,
+            font_family,
             font_size_dip,
-            FONT_WEIGHT_REGULAR,
+            font_weight,
             TextAlignment::Center,
         ) {
             self.draw_utf16_with_format(glyph_text, bounds, &format, color);
@@ -377,6 +382,7 @@ fn create_text_format(
         format.SetTextAlignment(match alignment {
             TextAlignment::Leading => DWRITE_TEXT_ALIGNMENT_LEADING,
             TextAlignment::Center => DWRITE_TEXT_ALIGNMENT_CENTER,
+            TextAlignment::Trailing => DWRITE_TEXT_ALIGNMENT_TRAILING,
         })?;
         format.SetParagraphAlignment(DWRITE_PARAGRAPH_ALIGNMENT_CENTER)?;
         format.SetWordWrapping(DWRITE_WORD_WRAPPING_NO_WRAP)?;

@@ -16,13 +16,16 @@ const FALLBACK_DECIMAL_SEPARATOR: char = '.';
 const TURKIC_LANGUAGE_PREFIXES: &[&str] = &["tr", "az"];
 
 pub fn resolve_ui_text(preference: LanguagePreference) -> &'static UiText {
-    let language = match preference {
+    resolve_ui_language(preference).text()
+}
+
+pub fn resolve_ui_language(preference: LanguagePreference) -> UiLanguage {
+    match preference {
         LanguagePreference::System => {
             UiLanguage::from_preferred_tags(&windows_display_language_tags())
         }
         LanguagePreference::Fixed(language) => language,
-    };
-    language.text()
+    }
 }
 
 /// Display languages such as `tr-TR`, most preferred first. This is the language

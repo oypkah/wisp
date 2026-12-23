@@ -7,9 +7,7 @@ use std::rc::Rc;
 
 use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, POINT, RECT, WPARAM};
 use windows::Win32::Graphics::Gdi::{
-    CLEARTYPE_QUALITY, CLIP_DEFAULT_PRECIS, CreateFontW, CreateSolidBrush, DEFAULT_CHARSET,
-    DeleteObject, FW_NORMAL, HBRUSH, HDC, HFONT, HGDIOBJ, OUT_DEFAULT_PRECIS, ScreenToClient,
-    SetBkColor, SetTextColor,
+    CreateSolidBrush, HBRUSH, HDC, HFONT, ScreenToClient, SetBkColor, SetTextColor,
 };
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::UI::Controls::WM_MOUSELEAVE;
@@ -20,16 +18,16 @@ use windows::Win32::UI::Shell::{DefSubclassProc, SetWindowSubclass};
 use windows::Win32::UI::WindowsAndMessaging::{
     CreateWindowExW, DefWindowProcW, DestroyIcon, ES_CENTER, ES_READONLY, GA_ROOT, GWLP_USERDATA,
     GetAncestor, GetWindowLongPtrW, HICON, HideCaret, IDC_ARROW, LoadCursorW, PostMessageW,
-    RegisterClassExW, STM_SETICON, SW_SHOWNORMAL, SWP_NOACTIVATE, SWP_NOZORDER, SendMessageW,
-    SetForegroundWindow, SetWindowLongPtrW, SetWindowPos, ShowWindow, WINDOW_EX_STYLE,
+    RegisterClassExW, STM_SETICON, SW_SHOWNORMAL, SendMessageW,
+    SetForegroundWindow, SetWindowLongPtrW, ShowWindow, WINDOW_EX_STYLE,
     WINDOW_STYLE, WM_ACTIVATE, WM_CHAR, WM_CLOSE, WM_CTLCOLORSTATIC, WM_DESTROY, WM_DPICHANGED,
     WM_ERASEBKGND, WM_KEYDOWN, WM_LBUTTONUP, WM_MOUSEMOVE, WM_PAINT, WM_SETFOCUS, WM_SETFONT,
-    WM_SETTINGCHANGE, WNDCLASSEXW, WS_CAPTION, WS_CHILD, WS_CLIPCHILDREN, WS_SYSMENU, WS_VISIBLE,
+    WM_SETTINGCHANGE, WNDCLASSEXW, WS_CAPTION, WS_CLIPCHILDREN, WS_SYSMENU,
 };
 use windows::core::{PCWSTR, Result, w};
 
 use crate::constants::theme_palette::{
-    PICTURE_MEADOW, PICTURE_SKY, PICTURE_SUN, PICTURE_TEXT, ThemeColors, UI_TEXT_FONT_FAMILY,
+    PICTURE_MEADOW, PICTURE_SKY, PICTURE_SUN, PICTURE_TEXT, ThemeColors,
 };
 use crate::constants::window_identifiers::{
     OVERLAY_WINDOW_TITLE, PICTURE_PRACTICE_TEXT, PRACTICE_TEXT, WELCOME_WINDOW_CLASS_NAME,
@@ -40,6 +38,10 @@ use crate::domain::geometry::{LogicalPoint, LogicalRect, PhysicalPoint};
 use crate::domain::keyboard_shortcut::KeyboardShortcut;
 use crate::localization::ui_text::{SHORTCUT_PLACEHOLDER, UiText};
 use crate::platform::application_icon::{load_application_icon, load_application_icon_at};
+use crate::platform::child_control::{
+    TEXT_FIELD_CLASS_NAME, create_child_control, create_control_font, delete_graphics_object,
+    place_child_control,
+};
 use crate::platform::native_window::{
     apply_suggested_bounds, apply_title_bar_theme, center_on_monitor, client_size_px,
     outer_size_px, request_redraw, to_color_reference, window_dpi_scale,
@@ -81,7 +83,6 @@ const TEXT_FONT_SIZE_DIP: f32 = 13.0;
 const CARD_CORNER_RADIUS_DIP: f32 = 8.0;
 const BUTTON_CORNER_RADIUS_DIP: f32 = 6.0;
 const CARRIAGE_RETURN: usize = 0x0D;
-const EDIT_CLASS_NAME: PCWSTR = w!("EDIT");
 const STATIC_CLASS_NAME: PCWSTR = w!("STATIC");
 /// `SS_ICON`: the control draws an icon.
 const ICON_CONTROL_STYLE: WINDOW_STYLE = WINDOW_STYLE(0x3);
@@ -125,10 +126,10 @@ impl WelcomeWindow {
         unsafe {
             let window = create_native_window()?;
             let practice_control =
-                create_control(window, EDIT_CLASS_NAME, PRACTICE_TEXT, PRACTICE_CONTROL_STYLE)?;
+                create_child_control(window, TEXT_FIELD_CLASS_NAME, PRACTICE_TEXT, PRACTICE_CONTROL_STYLE)?;
             let _ = SetWindowSubclass(practice_control, Some(practice_control_procedure), 0, 0);
             let create_icon_control = |bounds| {
-                create_control(window, STATIC_CLASS_NAME, PCWSTR::null(), ICON_CONTROL_STYLE).map(
+                create_child_control(window, STATIC_CLASS_NAME, PCWSTR::null(), ICON_CONTROL_STYLE).map(
                     |control| IconControl {
                         control,
                         bounds,
@@ -207,17 +208,6 @@ impl WelcomeWindow {
     /// Positions, icons, and font all depend on the DPI.
     fn place_controls(&mut self) {
         let scale = window_dpi_scale(self.window);
-        let place = |control, bounds: LogicalRect| unsafe {
-            let _ = SetWindowPos(
-                control,
-                None,
-                scale.logical_to_physical_length(bounds.x),
-                scale.logical_to_physical_length(bounds.y),
-                scale.logical_to_physical_length(bounds.width),
-                scale.logical_to_physical_length(bounds.height),
-                SWP_NOZORDER | SWP_NOACTIVATE,
-            );
-        };
         for slot in &mut self.icon_controls {
             let size_px = scale.logical_to_physical_length(slot.bounds.width);
             let previous = std::mem::replace(&mut slot.icon, load_application_icon_at(size_px));
@@ -228,12 +218,12 @@ impl WelcomeWindow {
                 }
             }
             destroy_icon(previous);
-            place(slot.control, slot.bounds);
+            place_child_control(slot.control, slot.bounds, scale);
         }
 
         let previous = self
             .practice_font
-            .replace(create_font(scale.logical_to_physical_length(PRACTICE_FONT_SIZE_DIP)));
+            .replace(create_control_font(scale.logical_to_physical_length(PRACTICE_FONT_SIZE_DIP)));
         if let Some(font) = self.practice_font {
             let font_parameter = WPARAM(font.0 as usize);
             unsafe {
@@ -241,7 +231,7 @@ impl WelcomeWindow {
             }
         }
         delete_graphics_object(previous);
-        place(self.practice_control, PRACTICE_BOUNDS);
+        place_child_control(self.practice_control, PRACTICE_BOUNDS, scale);
     }
 
     fn command_at(&self, lparam: LPARAM) -> Option<WelcomeCommand> {
@@ -366,7 +356,7 @@ impl WelcomeWindow {
         let selected_assistant = self.store.current().assistant;
         let hovered_command = self.hovered_command;
         self.painter
-            .paint(&self.factories, 0.0, colors.window_background, |canvas| {
+            .paint(&self.factories, colors.window_background, |canvas| {
                 canvas.draw_text(
                     text.welcome_title,
                     TITLE_BOUNDS,
@@ -541,60 +531,6 @@ fn create_native_window() -> Result<HWND> {
             Some(module_instance.into()),
             None,
         )
-    }
-}
-
-fn create_control(
-    parent: HWND,
-    class_name: PCWSTR,
-    text: PCWSTR,
-    style: WINDOW_STYLE,
-) -> Result<HWND> {
-    unsafe {
-        CreateWindowExW(
-            WINDOW_EX_STYLE::default(),
-            class_name,
-            text,
-            WS_CHILD | WS_VISIBLE | style,
-            0,
-            0,
-            1,
-            1,
-            Some(parent),
-            None,
-            Some(GetModuleHandleW(None)?.into()),
-            None,
-        )
-    }
-}
-
-fn create_font(height_px: i32) -> HFONT {
-    unsafe {
-        CreateFontW(
-            // Negative heights exclude the internal leading, as DirectWrite sizes do.
-            -height_px,
-            0,
-            0,
-            0,
-            FW_NORMAL.0 as i32,
-            0,
-            0,
-            0,
-            DEFAULT_CHARSET,
-            OUT_DEFAULT_PRECIS,
-            CLIP_DEFAULT_PRECIS,
-            CLEARTYPE_QUALITY,
-            0,
-            UI_TEXT_FONT_FAMILY,
-        )
-    }
-}
-
-fn delete_graphics_object(object: Option<impl Into<HGDIOBJ>>) {
-    if let Some(object) = object {
-        unsafe {
-            let _ = DeleteObject(object.into());
-        }
     }
 }
 
