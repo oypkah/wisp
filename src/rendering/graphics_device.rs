@@ -75,8 +75,10 @@ impl GraphicsDevice {
             };
             let dispatcher_queue_controller = CreateDispatcherQueueController(queue_options)?;
 
-            let d3d11_device = Self::create_d3d11_device(D3D_DRIVER_TYPE_HARDWARE)
-                .or_else(|_| Self::create_d3d11_device(D3D_DRIVER_TYPE_WARP))?;
+            // The software renderer is fast enough for a few icons. The driver of a
+            // graphics card would need several times the memory and dozens of threads.
+            let d3d11_device = Self::create_d3d11_device(D3D_DRIVER_TYPE_WARP)
+                .or_else(|_| Self::create_d3d11_device(D3D_DRIVER_TYPE_HARDWARE))?;
             let dxgi_device: IDXGIDevice = d3d11_device.cast()?;
 
             let factories = DrawingFactories::create()?;

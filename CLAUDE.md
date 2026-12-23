@@ -75,6 +75,7 @@ To add a result or a built-in button, implement `SelectionAction` in `src/action
 
 - `BubbleShape` is the single source for the outline, clickable region, and entrance animation of the pill and its tooltip.
 - `Direct2dCanvas` draws in device-independent pixels onto both the composition surfaces and the settings window. `LogicalRect` and `PhysicalRect` are separate types so that DPI mistakes fail to compile.
+- The bar and the windows are drawn in software (WARP and the software target of Direct2D), because the driver of a graphics card takes several times the memory of Wisp and starts dozens of threads. The blur and the animations belong to the compositor of Windows and still run on the graphics card.
 - The settings window shows one `SettingsPage` at a time. `SettingsLayout::build` places the elements of that page and the list of pages, which does not scroll, so `visible_bounds` and `content_point` convert between the layout and the window.
 - Colors come from `resolve_theme_colors`, called each time a window is drawn. It combines the theme with the accent color, which follows Windows by default, and lightens or darkens the accent until text in that color is readable.
 - `show_popup_menu` draws every menu, also the one of the tray icon, because the menus of Windows stay light in the dark theme.
