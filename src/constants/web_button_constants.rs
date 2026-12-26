@@ -5,6 +5,10 @@ pub const TEXT_PLACEHOLDER: &str = "{text}";
 pub const LANGUAGE_PLACEHOLDER: &str = "{language}";
 pub const AMAZON_DOMAIN_PLACEHOLDER: &str = "{amazon_domain}";
 
+/// How often the application of Spotify decodes the text in an address. Encoded
+/// only once, spaces become plus signs; encoded twice, `%100` is damaged.
+pub const SPOTIFY_DECODING_COUNT: usize = 3;
+
 /// Between the parts of a button in the settings file.
 pub const STORAGE_SEPARATOR: char = '|';
 pub const STORAGE_SEPARATOR_IN_ADDRESS: &str = "%7C";

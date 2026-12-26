@@ -60,6 +60,7 @@ To add a result or a built-in button, implement `SelectionAction` in `src/action
 
 - A `WebButton` opens a web page for the selected text. It is either a `WebSite` from the built-in list or a `CustomPage` with an address the user has typed.
 - They live in the settings instead of in `ActionRegistry`, which takes them as a parameter and treats them like its own actions. `ActionIdentifier` names both kinds.
+- A `WebSite` can also have an `application_address`. Spotify opens in its application if Windows knows one for `spotify:`, and in the browser otherwise. It decodes the text three times, so the text is encoded three times.
 - `complete_address` allows only `http` and `https`, because other schemes can start programs. The selected text is always percent-encoded.
 - An address contains `{text}` in the settings file. The dialog shows and accepts the word in `UiText::selection_placeholder` instead.
 - An icon outside the private use area of Unicode is drawn as a letter, so a button without an icon shows the first letter of its name.

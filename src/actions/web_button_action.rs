@@ -1,4 +1,5 @@
-//! Opens the web page of a button the user has added.
+//! Opens the web page of a button the user has added, or the application of the
+//! site.
 
 use crate::actions::selection_action::{
     ActionDescriptor, ActionEffect, ActionEnvironment, SelectionAction,
@@ -36,6 +37,11 @@ impl SelectionAction for WebButton {
     }
 
     fn execute(&self, context: &SelectionContext, environment: &ActionEnvironment) -> ActionEffect {
-        ActionEffect::OpenUrl(self.page_url(context.trimmed_text(), environment.text))
+        let selected_text = context.trimmed_text();
+        let web_url = self.page_url(selected_text, environment.text);
+        match self.application_url(selected_text) {
+            Some(application_url) => ActionEffect::OpenApplicationOrUrl { application_url, web_url },
+            None => ActionEffect::OpenUrl(web_url),
+        }
     }
 }

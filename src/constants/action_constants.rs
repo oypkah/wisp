@@ -29,6 +29,7 @@ pub const SCHEME_HTTP_PREFIX: &str = "http://";
 pub const SCHEME_HTTPS_PREFIX: &str = "https://";
 /// Opens a new message in the mail program.
 pub const SCHEME_MAIL_PREFIX: &str = "mailto:";
+pub const SCHEME_END: char = ':';
 pub const DOMAIN_WWW_PREFIX: &str = "www.";
 pub const RGB_FUNCTION_PREFIX: &str = "rgb(";
 pub const RGBA_FUNCTION_PREFIX: &str = "rgba(";

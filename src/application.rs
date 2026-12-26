@@ -46,7 +46,9 @@ use crate::platform::local_time::today;
 use crate::platform::mouse_selection_detector::MouseSelectionDetector;
 use crate::platform::overlay_dismissal_watcher::OverlayDismissalWatcher;
 use crate::platform::overlay_window::{OverlayWindow, WindowMessageHandler};
-use crate::platform::shell_launcher::{open_file_explorer, open_url};
+use crate::platform::shell_launcher::{
+    is_application_installed_for, open_file_explorer, open_url,
+};
 use crate::platform::system_clipboard::write_clipboard_unicode_text;
 use crate::platform::system_theme::{is_dark_theme_active, resolve_theme_colors};
 use crate::platform::system_tray::{SystemTrayIcon, TrayMenuCommand};
@@ -580,6 +582,10 @@ impl ApplicationController {
                 return;
             }
             ActionEffect::OpenUrl(url) => return open_url(&url),
+            ActionEffect::OpenApplicationOrUrl { application_url, web_url } => {
+                let can_open_application = is_application_installed_for(&application_url);
+                return open_url(if can_open_application { &application_url } else { &web_url });
+            }
             ActionEffect::CopyTextAndOpenUrl { text, url } => {
                 write_clipboard_unicode_text(&text);
                 return open_url(&url);

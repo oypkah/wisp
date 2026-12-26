@@ -1,13 +1,14 @@
 //! Buttons the user adds to the bar. Each one opens a web page for the selected
-//! text, either on a well-known site or at an address of the user's own.
+//! text, either on a well-known site or at an address of the user's own. A site
+//! can also have an application, which is preferred when it is installed.
 
 use crate::constants::theme_palette::{
     GLYPH_DICTIONARY, GLYPH_MAP_PIN, GLYPH_MUSIC, GLYPH_PACKAGE, GLYPH_SOURCE_CODE, GLYPH_VIDEO,
 };
 use crate::constants::web_button_constants::{
     AMAZON_DOMAIN_PLACEHOLDER, LANGUAGE_PLACEHOLDER, MAXIMUM_PARCEL_NUMBER_LENGTH,
-    MINIMUM_PARCEL_NUMBER_DIGITS, MINIMUM_PARCEL_NUMBER_LENGTH, STORAGE_SEPARATOR,
-    STORAGE_SEPARATOR_IN_ADDRESS, TEXT_PLACEHOLDER,
+    MINIMUM_PARCEL_NUMBER_DIGITS, MINIMUM_PARCEL_NUMBER_LENGTH, SPOTIFY_DECODING_COUNT,
+    STORAGE_SEPARATOR, STORAGE_SEPARATOR_IN_ADDRESS, TEXT_PLACEHOLDER,
 };
 use crate::constants::action_constants::{SCHEME_HTTP_PREFIX, SCHEME_HTTPS_PREFIX};
 use crate::constants::layout_metrics::MAXIMUM_WEB_SEARCH_QUERY_CHARACTER_COUNT;
@@ -139,6 +140,14 @@ impl WebSite {
         }
     }
 
+    /// The same search in the application of the site.
+    const fn application_address(self) -> Option<&'static str> {
+        match self {
+            Self::Spotify => Some("spotify:search:{text}"),
+            _ => None,
+        }
+    }
+
     const fn condition(self) -> ButtonCondition {
         match self {
             Self::ParcelTracking => ButtonCondition::ParcelNumber,
@@ -243,11 +252,8 @@ impl WebButton {
         }
     }
 
-    /// The page for `selected_text`, whose line breaks turn into spaces.
+    /// The page for `selected_text`.
     pub fn page_url(&self, selected_text: &str, text: &UiText) -> String {
-        let words: Vec<&str> = selected_text.split_whitespace().collect();
-        let query: String =
-            words.join(" ").chars().take(MAXIMUM_WEB_SEARCH_QUERY_CHARACTER_COUNT).collect();
         let address = match &self.target {
             WebButtonTarget::Site(site) => site
                 .address()
@@ -255,7 +261,18 @@ impl WebButton {
                 .replace(AMAZON_DOMAIN_PLACEHOLDER, text.amazon_domain),
             WebButtonTarget::Custom(page) => page.address.clone(),
         };
-        address.replace(TEXT_PLACEHOLDER, &percent_encode(&query))
+        address.replace(TEXT_PLACEHOLDER, &percent_encode(&search_query(selected_text)))
+    }
+
+    /// `None` if the site has no application.
+    pub fn application_url(&self, selected_text: &str) -> Option<String> {
+        let WebButtonTarget::Site(site) = &self.target else {
+            return None;
+        };
+        let address = site.application_address()?;
+        let encoded = (0..SPOTIFY_DECODING_COUNT)
+            .fold(search_query(selected_text), |query, _| percent_encode(&query));
+        Some(address.replace(TEXT_PLACEHOLDER, &encoded))
     }
 
     pub fn parse(stored: &str) -> Option<Self> {
@@ -291,6 +308,12 @@ impl WebButton {
             }
         }
     }
+}
+
+/// Line breaks turn into spaces.
+fn search_query(selected_text: &str) -> String {
+    let words: Vec<&str> = selected_text.split_whitespace().collect();
+    words.join(" ").chars().take(MAXIMUM_WEB_SEARCH_QUERY_CHARACTER_COUNT).collect()
 }
 
 #[cfg(test)]
@@ -329,6 +352,17 @@ mod tests {
             site(WebSite::ParcelTracking).page_url("RR123456785TR", &CHINESE_SIMPLIFIED),
             "https://t.17track.net/zh-cn#nums=RR123456785TR"
         );
+    }
+
+    #[test]
+    fn only_spotify_opens_in_its_application() {
+        assert_eq!(
+            site(WebSite::Spotify).application_url("Barış\r\n %100").as_deref(),
+            Some("spotify:search:Bar%2525C4%2525B1%2525C5%25259F%252520%252525100")
+        );
+        assert_eq!(site(WebSite::YouTube).application_url("x"), None);
+        let button = custom("Spotify", "open.spotify.com/search/{text}", ButtonCondition::AnyText);
+        assert_eq!(button.application_url("x"), None);
     }
 
     #[test]

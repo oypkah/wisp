@@ -122,6 +122,11 @@ pub enum ActionEffect {
     PasteClipboard,
     ReplaceSelection(String),
     OpenUrl(String),
+    /// Opens `web_url` if no installed application opens `application_url`.
+    OpenApplicationOrUrl {
+        application_url: String,
+        web_url: String,
+    },
     /// For web pages that take no text in their address.
     CopyTextAndOpenUrl {
         text: String,

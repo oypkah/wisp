@@ -74,7 +74,7 @@ Press <kbd>Win</kbd> + <kbd>Shift</kbd> + <kbd>W</kbd> and frame a part of the s
 
 Open **Buttons** in the settings and click **Add button** to put more buttons on the bar.
 
-- **Pick one from the list.** YouTube, Spotify, Google Maps, Wikipedia, Amazon, GitHub, or parcel tracking, which appears only for text that looks like a tracking number. In Turkish, there are Trendyol and Hepsiburada as well.
+- **Pick one from the list.** YouTube, Spotify, Google Maps, Wikipedia, Amazon, GitHub, or parcel tracking, which appears only for text that looks like a tracking number. In Turkish, there are Trendyol and Hepsiburada as well. Spotify opens in its app if you have it, and in the browser if not.
 - **Or make your own.** Give it a name and the address of a page, and write `{text}` where the selected text belongs. This works for any site that has its search in the address, such as a shop, a dictionary, or a system at work.
 
 For example, this button looks up a customer, and you can let it appear for numbers only:
@@ -134,9 +134,9 @@ Wisp looks for a new version on GitHub when it starts, and at most once a day wh
 
 When you select an amount in another currency, Wisp downloads the [daily rates](https://www.ecb.europa.eu/stats/eurofxref/eurofxref-daily.xml) of the European Central Bank, at most once a day. It gets the same list for everyone and converts on your computer, so the amount never leaves it. Turn off "Currency conversion" in the settings, and nothing is downloaded.
 
-These buttons open your browser, and only when you click them:
+These buttons open your browser, or Spotify if you have the app, and only when you click them:
 
-| Button | What your browser gets |
+| Button | What it gets |
 | --- | --- |
 | Translate with Google | The selected text, for Google Translate |
 | Search Google | The selected text, for a Google search |
@@ -144,7 +144,7 @@ These buttons open your browser, and only when you click them:
 | Copy and open Gemini | Nothing. Wisp copies the text and you paste it yourself |
 | Open link | The selected address |
 | Open map | The selected coordinates, for Google Maps |
-| Buttons you have added | The selected text, for the site of that button |
+| Buttons you have added | The selected text, for the site or app of that button |
 
 <details>
 <summary><b>How does Wisp read the selected text?</b></summary>
