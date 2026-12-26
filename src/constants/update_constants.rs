@@ -4,6 +4,8 @@ use std::time::Duration;
 
 use windows::core::{PCWSTR, w};
 
+use crate::update::release::ReleaseVersion;
+
 pub const LATEST_RELEASE_URL: &str = "https://api.github.com/repos/oypkah/wisp/releases/latest";
 /// Opened in the browser when Wisp cannot replace its own file.
 pub const RELEASE_PAGE_URL: &str = "https://github.com/oypkah/wisp/releases/latest";
@@ -22,7 +24,11 @@ pub const HTTP_READ_BUFFER_LENGTH: usize = 16 * 1024;
 pub const MAXIMUM_RELEASE_DESCRIPTION_LENGTH: usize = 1024 * 1024;
 pub const MAXIMUM_EXECUTABLE_LENGTH: usize = 32 * 1024 * 1024;
 
-/// Time after which opening the menu or the settings looks for updates again.
+/// The version whose news the welcome window shows once after an update. Stays the
+/// same for versions that only fix mistakes.
+pub const LATEST_NEWS_VERSION: ReleaseVersion = ReleaseVersion::new(0, 5, 0);
+
+/// Time after which using Wisp looks for updates again.
 pub const UPDATE_CHECK_INTERVAL: Duration = Duration::from_secs(24 * 60 * 60);
 
 /// Appended to the name of the running file.

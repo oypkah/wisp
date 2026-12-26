@@ -7,22 +7,27 @@
 //! `LowLevelHook` runs it on its own thread.
 
 use std::sync::atomic::{AtomicBool, AtomicI32, AtomicIsize, AtomicU64, Ordering};
+use std::time::Duration;
 
 use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, WPARAM};
 use windows::Win32::System::SystemInformation::GetTickCount64;
 use windows::Win32::UI::Input::KeyboardAndMouse::GetDoubleClickTime;
 use windows::Win32::UI::WindowsAndMessaging::{
     CallNextHookEx, MSLLHOOKSTRUCT, PostMessageW, WH_MOUSE_LL, WM_LBUTTONDOWN, WM_LBUTTONUP,
-    WM_MOUSEHWHEEL, WM_MOUSEWHEEL, WM_RBUTTONDOWN, WindowFromPoint,
+    WM_MBUTTONDOWN, WM_MBUTTONUP, WM_MOUSEHWHEEL, WM_MOUSEWHEEL, WM_RBUTTONDOWN, WindowFromPoint,
 };
 use windows::core::Result;
 
 use crate::constants::layout_metrics::{
     MAXIMUM_CLICK_HOLD_FOR_DOUBLE_CLICK_MS, MINIMUM_DRAG_DISTANCE_PHYSICAL_PX,
 };
-use crate::constants::window_identifiers::{WM_APP_DISMISS_OVERLAY, WM_APP_SELECTION_GESTURE};
+use crate::constants::window_identifiers::{
+    WM_APP_DISMISS_OVERLAY, WM_APP_MIDDLE_BUTTON_PRESSED, WM_APP_SELECTION_GESTURE,
+};
 use crate::domain::geometry::{PhysicalPoint, PhysicalRect};
 use crate::platform::low_level_hook::LowLevelHook;
+use crate::platform::middle_button_press::MiddleButtonPress;
+use crate::platform::mouse_input::OWN_INPUT_MARKER;
 
 static TARGET_OVERLAY_HWND: AtomicIsize = AtomicIsize::new(0);
 static IS_DETECTION_PAUSED: AtomicBool = AtomicBool::new(false);
@@ -38,6 +43,11 @@ static BUTTON_DOWN_X_PX: AtomicI32 = AtomicI32::new(0);
 static BUTTON_DOWN_Y_PX: AtomicI32 = AtomicI32::new(0);
 static BUTTON_DOWN_TIMESTAMP_MS: AtomicU64 = AtomicU64::new(0);
 
+/// The last press of the left button anywhere, also when Wisp has sent it.
+static LATEST_PRESS_X_PX: AtomicI32 = AtomicI32::new(0);
+static LATEST_PRESS_Y_PX: AtomicI32 = AtomicI32::new(0);
+static LATEST_PRESS_TIMESTAMP_MS: AtomicU64 = AtomicU64::new(0);
+
 /// When the left button was last released, wherever the cursor is, except at the
 /// end of a selection gesture.
 static LATEST_CLICK_TIMESTAMP_MS: AtomicU64 = AtomicU64::new(0);
@@ -52,11 +62,26 @@ static LATEST_GESTURE_CURSOR_X_PX: AtomicI32 = AtomicI32::new(0);
 static LATEST_GESTURE_CURSOR_Y_PX: AtomicI32 = AtomicI32::new(0);
 static LATEST_GESTURE_SOURCE_HWND: AtomicIsize = AtomicIsize::new(0);
 
+/// Tells Windows that the application must not get the event.
+const HELD_BACK: LRESULT = LRESULT(1);
+
 pub struct GestureSnapshot {
     /// Where the mouse button was pressed.
     pub start_point: PhysicalPoint,
     pub cursor_point: PhysicalPoint,
     pub source_window_handle: isize,
+}
+
+pub struct ButtonPress {
+    pub point: PhysicalPoint,
+    timestamp_ms: u64,
+}
+
+impl ButtonPress {
+    pub fn elapsed(&self) -> Duration {
+        let now_ms = unsafe { GetTickCount64() };
+        Duration::from_millis(now_ms.saturating_sub(self.timestamp_ms))
+    }
 }
 
 pub struct MouseSelectionDetector {
@@ -85,6 +110,16 @@ impl MouseSelectionDetector {
             OVERLAY_BOTTOM_PX.store(bounds.bottom, Ordering::Release);
         }
         IS_OVERLAY_VISIBLE.store(is_visible, Ordering::Release);
+    }
+
+    pub fn latest_press() -> ButtonPress {
+        ButtonPress {
+            point: PhysicalPoint::new(
+                LATEST_PRESS_X_PX.load(Ordering::Acquire),
+                LATEST_PRESS_Y_PX.load(Ordering::Acquire),
+            ),
+            timestamp_ms: LATEST_PRESS_TIMESTAMP_MS.load(Ordering::Acquire),
+        }
     }
 
     pub fn latest_click_timestamp_ms() -> u64 {
@@ -144,6 +179,14 @@ unsafe extern "system" fn low_level_mouse_procedure(
         let mouse_event = unsafe { &*(lparam.0 as *const MSLLHOOKSTRUCT) };
         let cursor_point = PhysicalPoint::new(mouse_event.pt.x, mouse_event.pt.y);
         let message_id = wparam.0 as u32;
+        if message_id == WM_LBUTTONDOWN {
+            LATEST_PRESS_X_PX.store(cursor_point.x, Ordering::Release);
+            LATEST_PRESS_Y_PX.store(cursor_point.y, Ordering::Release);
+            LATEST_PRESS_TIMESTAMP_MS.store(unsafe { GetTickCount64() }, Ordering::Release);
+        }
+        if mouse_event.dwExtraInfo == OWN_INPUT_MARKER {
+            return unsafe { CallNextHookEx(None, code, wparam, lparam) };
+        }
         let mut is_selection_gesture = false;
 
         match message_id {
@@ -163,13 +206,24 @@ unsafe extern "system" fn low_level_mouse_procedure(
                     }
                 }
             }
-            WM_RBUTTONDOWN | WM_MOUSEWHEEL | WM_MOUSEHWHEEL => {
-                if !is_point_inside_visible_overlay(cursor_point)
-                    && IS_OVERLAY_VISIBLE.load(Ordering::Acquire)
-                {
+            WM_RBUTTONDOWN | WM_MBUTTONDOWN | WM_MOUSEWHEEL | WM_MOUSEHWHEEL => {
+                let is_inside_overlay = is_point_inside_visible_overlay(cursor_point);
+                let is_held_back = message_id == WM_MBUTTONDOWN
+                    && !is_inside_overlay
+                    && !IS_DETECTION_PAUSED.load(Ordering::Acquire)
+                    && MiddleButtonPress::hold_back(cursor_point);
+                // Comes first, because Wisp can restart when the bar has closed.
+                if is_held_back {
+                    post_to_overlay(WM_APP_MIDDLE_BUTTON_PRESSED);
+                }
+                if !is_inside_overlay && IS_OVERLAY_VISIBLE.load(Ordering::Acquire) {
                     post_to_overlay(WM_APP_DISMISS_OVERLAY);
                 }
+                if is_held_back {
+                    return HELD_BACK;
+                }
             }
+            WM_MBUTTONUP if MiddleButtonPress::hold_back_release() => return HELD_BACK,
             WM_LBUTTONUP
                 if BUTTON_DOWN_ACTIVE.swap(false, Ordering::AcqRel)
                     && !IS_DETECTION_PAUSED.load(Ordering::Acquire)

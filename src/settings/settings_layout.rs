@@ -12,6 +12,7 @@ use crate::domain::currency::Currency;
 use crate::domain::geometry::{LogicalPoint, LogicalRect};
 use crate::domain::keyboard_selection::KeyboardSelectionMode;
 use crate::domain::keyboard_shortcut::ShortcutPurpose;
+use crate::domain::update_mode::UpdateMode;
 use crate::domain::web_button::WebButtonTarget;
 use crate::localization::ui_language::LanguagePreference;
 use crate::localization::ui_text::{UiText, insert_version};
@@ -62,7 +63,9 @@ pub enum SettingsCommand {
     ShowPage(SettingsPage),
     InstallUpdate,
     ToggleStartup,
-    ToggleUpdateCheck,
+    SelectUpdates(UpdateMode),
+    ToggleCopyOnSelection,
+    ToggleMiddleButtonPaste,
     SelectKeyboardSelection(KeyboardSelectionMode),
     RecordShortcut(ShortcutPurpose),
     SelectAssistant(AiAssistant),
@@ -343,11 +346,18 @@ impl LayoutBuilder {
             system_state.starts_with_windows,
             SettingsCommand::ToggleStartup,
         );
+        self.add_updates_row(settings.updates);
         self.add_toggle_row(
-            text.settings_check_for_updates,
-            text.settings_hint_check_for_updates,
-            !settings.is_update_check_disabled,
-            SettingsCommand::ToggleUpdateCheck,
+            text.settings_copy_on_selection,
+            text.settings_hint_copy_on_selection,
+            settings.copies_selection,
+            SettingsCommand::ToggleCopyOnSelection,
+        );
+        self.add_toggle_row(
+            text.settings_middle_button_paste,
+            text.settings_hint_middle_button_paste,
+            settings.pastes_with_middle_button,
+            SettingsCommand::ToggleMiddleButtonPaste,
         );
         self.add_keyboard_selection_row(settings.keyboard_selection);
         if settings.keyboard_selection != KeyboardSelectionMode::Off {
@@ -594,13 +604,31 @@ impl LayoutBuilder {
         }
     }
 
+    fn add_updates_row(&mut self, selected: UpdateMode) {
+        let text = self.text;
+        let options = UpdateMode::ALL.map(|mode| {
+            let name = match mode {
+                UpdateMode::Off => text.settings_off,
+                UpdateMode::Ask => text.settings_updates_ask,
+                UpdateMode::Automatic => text.settings_automatic,
+            };
+            (name, mode == selected, SettingsCommand::SelectUpdates(mode))
+        });
+        let hint = if selected == UpdateMode::Automatic {
+            text.settings_hint_updates_automatic
+        } else {
+            text.settings_hint_updates_ask
+        };
+        self.add_segments_row(text.settings_updates, hint, options);
+    }
+
     fn add_keyboard_selection_row(&mut self, selected: KeyboardSelectionMode) {
         let text = self.text;
         let options = KeyboardSelectionMode::ALL.map(|mode| {
             let name = match mode {
-                KeyboardSelectionMode::Off => text.settings_keyboard_selection_off,
+                KeyboardSelectionMode::Off => text.settings_off,
                 KeyboardSelectionMode::Shortcut => text.settings_keyboard_selection_shortcut,
-                KeyboardSelectionMode::Automatic => text.settings_keyboard_selection_automatic,
+                KeyboardSelectionMode::Automatic => text.settings_automatic,
             };
             (name, mode == selected, SettingsCommand::SelectKeyboardSelection(mode))
         });
@@ -840,7 +868,9 @@ mod tests {
         for command in [
             SettingsCommand::InstallUpdate,
             SettingsCommand::ToggleStartup,
-            SettingsCommand::ToggleUpdateCheck,
+            SettingsCommand::SelectUpdates(UpdateMode::Ask),
+            SettingsCommand::ToggleCopyOnSelection,
+            SettingsCommand::ToggleMiddleButtonPaste,
             SettingsCommand::SelectKeyboardSelection(KeyboardSelectionMode::Automatic),
             SettingsCommand::RecordShortcut(ShortcutPurpose::ReadScreenText),
             SettingsCommand::RecordShortcut(ShortcutPurpose::OpenForSelection),

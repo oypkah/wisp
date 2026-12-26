@@ -22,8 +22,8 @@ enum BackgroundResult {
     /// Contains the release if it is newer than this version.
     Checked(Option<Release>),
     CheckFailed,
-    Downloaded,
-    DownloadFailed,
+    Downloaded(UpdateTrigger),
+    DownloadFailed(UpdateTrigger),
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -33,12 +33,21 @@ pub enum UpdateState {
     Downloading,
 }
 
+/// Who has asked for a download.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum UpdateTrigger {
+    /// The user, who waits for the new version.
+    User,
+    /// Wisp itself, so nothing may disturb the user.
+    Automatic,
+}
+
 /// What the application has to do after a background thread has ended.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum UpdateStep {
     StateChanged,
-    ReadyToRestart,
-    DownloadFailed,
+    ReadyToRestart(UpdateTrigger),
+    DownloadFailed(UpdateTrigger),
 }
 
 pub struct Updater {
@@ -48,7 +57,8 @@ pub struct Updater {
     newer_release: RefCell<Option<Release>>,
     last_check: Cell<Option<Instant>>,
     is_checking: Cell<bool>,
-    is_downloading: Cell<bool>,
+    /// Set from the start of a download until the new version takes over.
+    download_trigger: Cell<Option<UpdateTrigger>>,
 }
 
 impl Updater {
@@ -61,18 +71,20 @@ impl Updater {
             newer_release: RefCell::new(None),
             last_check: Cell::new(None),
             is_checking: Cell::new(false),
-            is_downloading: Cell::new(false),
+            download_trigger: Cell::new(None),
         }
     }
 
     pub fn state(&self) -> UpdateState {
-        if self.is_downloading.get() {
+        if self.download_trigger.get().is_some() {
             return UpdateState::Downloading;
         }
-        self.newer_release
-            .borrow()
-            .as_ref()
-            .map_or(UpdateState::NoneKnown, |release| UpdateState::Available(release.version))
+        self.newer_version().map_or(UpdateState::NoneKnown, UpdateState::Available)
+    }
+
+    /// Stays known while the version is downloaded.
+    pub fn newer_version(&self) -> Option<ReleaseVersion> {
+        self.newer_release.borrow().as_ref().map(|release| release.version)
     }
 
     /// Does nothing when the last successful check was not long ago. A failed
@@ -80,7 +92,7 @@ impl Updater {
     pub fn check_if_due(&self) {
         let is_recent =
             self.last_check.get().is_some_and(|check| check.elapsed() < UPDATE_CHECK_INTERVAL);
-        if is_recent || self.is_checking.get() || self.is_downloading.get() {
+        if is_recent || self.is_checking.get() || self.download_trigger.get().is_some() {
             return;
         }
         self.is_checking.set(true);
@@ -90,18 +102,19 @@ impl Updater {
         });
     }
 
-    pub fn start_download(&self) {
+    pub fn start_download(&self, trigger: UpdateTrigger) {
         let Some(release) = self.newer_release.borrow().clone() else {
             return;
         };
-        if self.is_downloading.replace(true) {
+        if self.download_trigger.get().is_some() {
             return;
         }
+        self.download_trigger.set(Some(trigger));
         self.run_in_background(move || {
             if download_release(&release).is_some() {
-                BackgroundResult::Downloaded
+                BackgroundResult::Downloaded(trigger)
             } else {
-                BackgroundResult::DownloadFailed
+                BackgroundResult::DownloadFailed(trigger)
             }
         });
     }
@@ -123,17 +136,17 @@ impl Updater {
                 self.is_checking.set(false);
                 UpdateStep::StateChanged
             }
-            BackgroundResult::Downloaded => UpdateStep::ReadyToRestart,
-            BackgroundResult::DownloadFailed => {
+            BackgroundResult::Downloaded(trigger) => UpdateStep::ReadyToRestart(trigger),
+            BackgroundResult::DownloadFailed(trigger) => {
                 self.abandon_download();
-                UpdateStep::DownloadFailed
+                UpdateStep::DownloadFailed(trigger)
             }
         }
     }
 
     /// Offers the update again after it could not be installed.
     pub fn abandon_download(&self) {
-        self.is_downloading.set(false);
+        self.download_trigger.set(None);
     }
 
     /// Posts `WM_APP_UPDATE_PROGRESS` when `work` is done.
@@ -196,9 +209,10 @@ mod tests {
         );
         assert_eq!(updater.state(), UpdateState::Available(version));
 
-        updater.is_downloading.set(true);
+        updater.download_trigger.set(Some(UpdateTrigger::User));
         assert_eq!(updater.state(), UpdateState::Downloading);
-        assert_eq!(updater.process(BackgroundResult::DownloadFailed), UpdateStep::DownloadFailed);
+        let failure = updater.process(BackgroundResult::DownloadFailed(UpdateTrigger::User));
+        assert_eq!(failure, UpdateStep::DownloadFailed(UpdateTrigger::User));
         assert_eq!(updater.state(), UpdateState::Available(version));
     }
 

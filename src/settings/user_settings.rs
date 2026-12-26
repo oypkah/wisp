@@ -6,13 +6,16 @@
 use std::collections::BTreeSet;
 
 use crate::constants::theme_palette::RgbaColor;
+use crate::constants::update_constants::LATEST_NEWS_VERSION;
 use crate::domain::action_identifier::ActionIdentifier;
 use crate::domain::ai_assistant::AiAssistant;
 use crate::domain::currency::Currency;
 use crate::domain::keyboard_selection::KeyboardSelectionMode;
 use crate::domain::keyboard_shortcut::{KeyboardShortcut, ShortcutAssignments, ShortcutPurpose};
-use crate::domain::web_button::{WebButton, WebButtonTarget};
+use crate::domain::update_mode::UpdateMode;
+use crate::domain::web_button::{WebButton, WebButtonTarget, WebSite};
 use crate::localization::ui_language::{LanguagePreference, UiLanguage};
+use crate::update::release::ReleaseVersion;
 
 const KEY_LANGUAGE: &str = "language";
 const FOLLOWS_SYSTEM: &str = "system";
@@ -26,7 +29,14 @@ const KEY_TARGET_CURRENCY: &str = "currency";
 const KEY_STARTUP_DEFAULT_APPLIED: &str = "startup_default_applied";
 const KEY_WELCOME_COMPLETED: &str = "welcome_completed";
 const VALUE_TRUE: &str = "true";
+const KEY_SEEN_NEWS: &str = "seen_news";
+const KEY_UPDATES: &str = "updates";
+const KEY_ATTEMPTED_UPDATE: &str = "attempted_update";
+/// Written by versions that could not install updates by themselves, but only to
+/// turn off the search for them.
 const KEY_CHECKS_FOR_UPDATES: &str = "check_for_updates";
+const KEY_COPIES_SELECTION: &str = "copy_on_selection";
+const KEY_PASTES_WITH_MIDDLE_BUTTON: &str = "middle_button_paste";
 const VALUE_FALSE: &str = "false";
 const KEY_ACTION_ORDER: &str = "action_order";
 const ACTION_ORDER_SEPARATOR: &str = ",";
@@ -82,8 +92,15 @@ pub struct UserSettings {
     pub is_startup_default_applied: bool,
     /// Set once the user has closed the welcome window.
     pub is_welcome_completed: bool,
-    /// Set once the user has turned off the search for new versions.
-    pub is_update_check_disabled: bool,
+    /// The version whose news the user has seen last.
+    pub seen_news: Option<ReleaseVersion>,
+    pub updates: UpdateMode,
+    /// The version that Wisp has installed by itself last. It never tries the same one
+    /// again, so a faulty release cannot make it restart forever.
+    pub attempted_update: Option<ReleaseVersion>,
+    /// Whether text selected with the mouse is copied without a click.
+    pub copies_selection: bool,
+    pub pastes_with_middle_button: bool,
     /// Identifiers in the order chosen by the user; empty for the default order.
     pub action_order: Vec<String>,
     disabled_actions: BTreeSet<String>,
@@ -122,8 +139,17 @@ impl UserSettings {
                     settings.is_startup_default_applied = value == VALUE_TRUE;
                 }
                 KEY_WELCOME_COMPLETED => settings.is_welcome_completed = value == VALUE_TRUE,
-                KEY_CHECKS_FOR_UPDATES => {
-                    settings.is_update_check_disabled = value == VALUE_FALSE;
+                KEY_SEEN_NEWS => settings.seen_news = ReleaseVersion::parse(value),
+                KEY_UPDATES => settings.updates = UpdateMode::from_storage_name(value),
+                KEY_ATTEMPTED_UPDATE => {
+                    settings.attempted_update = ReleaseVersion::parse(value);
+                }
+                KEY_CHECKS_FOR_UPDATES if value == VALUE_FALSE => {
+                    settings.updates = UpdateMode::Off;
+                }
+                KEY_COPIES_SELECTION => settings.copies_selection = value == VALUE_TRUE,
+                KEY_PASTES_WITH_MIDDLE_BUTTON => {
+                    settings.pastes_with_middle_button = value == VALUE_TRUE;
                 }
                 KEY_ACTION_ORDER => {
                     settings.action_order =
@@ -169,6 +195,9 @@ impl UserSettings {
                 self.shortcuts.get(ShortcutPurpose::OpenForSelection)
             ),
             format!("{KEY_ASSISTANT}={}", self.assistant.storage_name()),
+            format!("{KEY_UPDATES}={}", self.updates.storage_name()),
+            format!("{KEY_COPIES_SELECTION}={}", self.copies_selection),
+            format!("{KEY_PASTES_WITH_MIDDLE_BUTTON}={}", self.pastes_with_middle_button),
         ];
         if let Some(currency) = self.target_currency {
             lines.push(format!("{KEY_TARGET_CURRENCY}={currency}"));
@@ -179,8 +208,11 @@ impl UserSettings {
         if self.is_welcome_completed {
             lines.push(format!("{KEY_WELCOME_COMPLETED}={VALUE_TRUE}"));
         }
-        if self.is_update_check_disabled {
-            lines.push(format!("{KEY_CHECKS_FOR_UPDATES}={VALUE_FALSE}"));
+        if let Some(version) = self.seen_news {
+            lines.push(format!("{KEY_SEEN_NEWS}={version}"));
+        }
+        if let Some(version) = self.attempted_update {
+            lines.push(format!("{KEY_ATTEMPTED_UPDATE}={version}"));
         }
         if !self.action_order.is_empty() {
             let order = self.action_order.join(ACTION_ORDER_SEPARATOR);
@@ -223,6 +255,17 @@ impl UserSettings {
         active
     }
 
+    /// The tour through the welcome window shows everything, so its news as well.
+    pub fn complete_welcome(&mut self) {
+        self.is_welcome_completed = true;
+        self.seen_news = Some(LATEST_NEWS_VERSION);
+    }
+
+    /// Whether Wisp has been updated since the user has last seen its news.
+    pub fn has_unseen_news(&self) -> bool {
+        self.is_welcome_completed && self.seen_news < Some(LATEST_NEWS_VERSION)
+    }
+
     pub fn is_action_enabled(&self, identifier: ActionIdentifier) -> bool {
         !self.disabled_actions.contains(&identifier.to_string())
     }
@@ -262,6 +305,27 @@ impl UserSettings {
         self.disabled_actions.remove(&identifier);
     }
 
+    pub fn has_site_button(&self, site: WebSite) -> bool {
+        self.site_button_numbers(site).next().is_some()
+    }
+
+    pub fn toggle_site_button(&mut self, site: WebSite) {
+        let numbers: Vec<u32> = self.site_button_numbers(site).collect();
+        if numbers.is_empty() {
+            self.add_web_button(WebButtonTarget::Site(site));
+        }
+        for number in numbers {
+            self.remove_web_button(number);
+        }
+    }
+
+    fn site_button_numbers(&self, site: WebSite) -> impl Iterator<Item = u32> {
+        self.web_buttons
+            .iter()
+            .filter(move |button| button.target == WebButtonTarget::Site(site))
+            .map(|button| button.number)
+    }
+
     /// Executable file names such as `KeePass.exe`.
     pub fn excluded_applications(&self) -> &[String] {
         &self.excluded_applications
@@ -290,7 +354,7 @@ impl UserSettings {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::domain::web_button::{ButtonCondition, CustomPage, WebSite};
+    use crate::domain::web_button::{ButtonCondition, CustomPage};
 
     #[test]
     fn settings_survive_a_round_trip() {
@@ -308,7 +372,11 @@ mod tests {
             target_currency: Currency::from_code("USD"),
             is_startup_default_applied: true,
             is_welcome_completed: true,
-            is_update_check_disabled: true,
+            seen_news: ReleaseVersion::parse("1.2.3"),
+            updates: UpdateMode::Ask,
+            attempted_update: ReleaseVersion::parse("1.3.0"),
+            copies_selection: true,
+            pastes_with_middle_button: true,
             action_order: vec!["copy_text".to_string(), "cut_text".to_string()],
             ..UserSettings::default()
         };
@@ -325,6 +393,39 @@ mod tests {
     fn unreadable_lines_fall_back_to_defaults() {
         let settings = UserSettings::parse("garbage\r\nlanguage=xx\r\ntheme=purple\r\naccent=#12345\r\nscreen_text_shortcut=Ctrl + C\r\nai_assistant=clippy\r\nfuture_option=1\r\n");
         assert_eq!(settings, UserSettings::default());
+    }
+
+    #[test]
+    fn updates_stay_off_after_the_update_that_installs_them() {
+        assert_eq!(UserSettings::parse("check_for_updates=false").updates, UpdateMode::Off);
+        assert_eq!(UserSettings::parse("check_for_updates=true").updates, UpdateMode::Automatic);
+    }
+
+    #[test]
+    fn news_are_shown_once_and_only_after_an_update() {
+        let mut new_user = UserSettings::default();
+        assert!(!new_user.has_unseen_news());
+        new_user.complete_welcome();
+        assert!(!new_user.has_unseen_news());
+
+        let mut updated_user = UserSettings::parse("welcome_completed=true");
+        assert!(updated_user.has_unseen_news());
+        updated_user.complete_welcome();
+        assert!(!UserSettings::parse(&updated_user.serialize()).has_unseen_news());
+        // A version without news of its own.
+        assert!(!UserSettings::parse("welcome_completed=true\nseen_news=99.0.0").has_unseen_news());
+    }
+
+    #[test]
+    fn a_site_is_added_once_and_removed_completely() {
+        let mut settings = UserSettings::default();
+        settings.toggle_site_button(WebSite::YouTube);
+        settings.toggle_site_button(WebSite::GitHub);
+        assert!(settings.has_site_button(WebSite::YouTube));
+        settings.add_web_button(WebButtonTarget::Site(WebSite::YouTube));
+        settings.toggle_site_button(WebSite::YouTube);
+        assert!(!settings.has_site_button(WebSite::YouTube));
+        assert_eq!(settings.web_buttons().len(), 1);
     }
 
     #[test]

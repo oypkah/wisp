@@ -15,6 +15,7 @@ pub mod keyboard_shortcut;
 pub mod measurement;
 pub mod regional_format;
 pub mod selection_context;
+pub mod update_mode;
 pub mod url_encoding;
 pub mod web_button;
 pub mod written_number;

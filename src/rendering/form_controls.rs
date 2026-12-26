@@ -12,6 +12,12 @@ pub const CONTROL_CORNER_RADIUS_DIP: f32 = 6.0;
 const CHOICE_INSET_DIP: f32 = 3.0;
 const SEGMENT_CORNER_RADIUS_DIP: f32 = 4.0;
 const BORDER_WIDTH_DIP: f32 = 1.0;
+/// Between a switch and the end of its row.
+const TOGGLE_MARGIN_DIP: f32 = 14.0;
+const TOGGLE_WIDTH_DIP: f32 = 38.0;
+const TOGGLE_HEIGHT_DIP: f32 = 20.0;
+const TOGGLE_KNOB_INSET_DIP: f32 = 4.0;
+const FOCUS_STROKE_WIDTH_DIP: f32 = 2.0;
 
 /// The place of a control whose row ends at `right_dip`.
 pub fn control_bounds(row: LogicalRect, right_dip: f32) -> LogicalRect {
@@ -81,4 +87,54 @@ pub fn draw_segment(
         canvas.fill_rounded_rectangle(bounds, SEGMENT_CORNER_RADIUS_DIP, background);
     }
     canvas.draw_text(text, bounds, font_size_dip, false, text_color, TextAlignment::Center);
+}
+
+/// A switch at the end of a row.
+pub fn toggle_track_bounds(row: LogicalRect) -> LogicalRect {
+    LogicalRect::new(
+        row.right() - TOGGLE_MARGIN_DIP - TOGGLE_WIDTH_DIP,
+        row.y + (row.height - TOGGLE_HEIGHT_DIP) * 0.5,
+        TOGGLE_WIDTH_DIP,
+        TOGGLE_HEIGHT_DIP,
+    )
+}
+
+pub fn draw_toggle(
+    canvas: &Direct2dCanvas<'_>,
+    row: LogicalRect,
+    is_on: bool,
+    colors: &ThemeColors,
+) {
+    let track = toggle_track_bounds(row);
+    let radius = TOGGLE_HEIGHT_DIP * 0.5;
+    let knob_size = TOGGLE_HEIGHT_DIP - 2.0 * TOGGLE_KNOB_INSET_DIP;
+    let mut knob = LogicalRect::new(
+        track.x + TOGGLE_KNOB_INSET_DIP,
+        track.y + TOGGLE_KNOB_INSET_DIP,
+        knob_size,
+        knob_size,
+    );
+    let knob_color = if is_on {
+        canvas.fill_rounded_rectangle(track, radius, colors.accent);
+        knob.x = track.right() - TOGGLE_KNOB_INSET_DIP - knob_size;
+        colors.text_on_accent
+    } else {
+        canvas.stroke_rounded_rectangle(track, radius, BORDER_WIDTH_DIP, colors.toggle_off);
+        colors.toggle_off
+    };
+    canvas.fill_rounded_rectangle(knob, knob_size * 0.5, knob_color);
+}
+
+/// Shows which control the keyboard operates.
+pub fn draw_focus_frame(
+    canvas: &Direct2dCanvas<'_>,
+    bounds: LogicalRect,
+    colors: &ThemeColors,
+) {
+    canvas.stroke_rounded_rectangle(
+        bounds,
+        CONTROL_CORNER_RADIUS_DIP,
+        FOCUS_STROKE_WIDTH_DIP,
+        colors.accent,
+    );
 }

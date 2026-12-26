@@ -12,7 +12,7 @@ use windows::Win32::UI::WindowsAndMessaging::{
     GetCursorInfo, GetCursorPos, GetForegroundWindow, GetGUIThreadInfo, GetSystemMetrics,
     GetWindowLongPtrW, GetWindowRect, GetWindowThreadProcessId, IDC_IBEAM, IsZoomed,
     LoadCursorW, SM_CXVIRTUALSCREEN, SM_CYVIRTUALSCREEN, SM_XVIRTUALSCREEN, SM_YVIRTUALSCREEN,
-    WS_CAPTION, WS_THICKFRAME,
+    WS_CAPTION, WS_THICKFRAME, WindowFromPoint,
 };
 
 use windows::core::HSTRING;
@@ -175,6 +175,16 @@ pub fn resolve_copy_shortcut_target_class(gesture_window: HWND) -> Option<String
 
     let class_name = query_window_class_name(root_window);
     (!is_copy_shortcut_blocked_for_class(&class_name)).then_some(class_name)
+}
+
+/// The application window at a point of the screen.
+pub fn window_at(point: PhysicalPoint) -> HWND {
+    unsafe { GetAncestor(WindowFromPoint(POINT { x: point.x, y: point.y }), GA_ROOT) }
+}
+
+/// `false` for terminals and File Explorer.
+pub fn accepts_editing_shortcuts(application_window: HWND) -> bool {
+    !is_copy_shortcut_blocked_for_class(&query_window_class_name(application_window))
 }
 
 fn is_copy_shortcut_blocked_for_class(class_name: &str) -> bool {

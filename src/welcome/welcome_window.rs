@@ -1,6 +1,6 @@
-//! Shown until it is closed once: the user tries both ways to open the bar and
-//! learns where Wisp runs. One practice text is a real text field, the other is
-//! part of a picture, so the real bar opens for both.
+//! Shown until it is closed once, and again after an update with news. In its first
+//! step, the user tries both ways to open the bar: one practice text is a real text
+//! field, the other is part of a picture, so the real bar opens for both.
 
 use std::cell::RefCell;
 use std::rc::Rc;
@@ -12,13 +12,14 @@ use windows::Win32::Graphics::Gdi::{
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::UI::Controls::WM_MOUSELEAVE;
 use windows::Win32::UI::Input::KeyboardAndMouse::{
-    SetFocus, TME_LEAVE, TRACKMOUSEEVENT, TrackMouseEvent, VIRTUAL_KEY, VK_RETURN,
+    GetFocus, GetKeyState, SetFocus, TME_LEAVE, TRACKMOUSEEVENT, TrackMouseEvent, VIRTUAL_KEY,
+    VK_RETURN, VK_SHIFT, VK_SPACE, VK_TAB,
 };
 use windows::Win32::UI::Shell::{DefSubclassProc, SetWindowSubclass};
 use windows::Win32::UI::WindowsAndMessaging::{
     CreateWindowExW, DefWindowProcW, DestroyIcon, ES_CENTER, ES_READONLY, GA_ROOT, GWLP_USERDATA,
     GetAncestor, GetWindowLongPtrW, HICON, HideCaret, IDC_ARROW, LoadCursorW, PostMessageW,
-    RegisterClassExW, STM_SETICON, SW_SHOWNORMAL, SendMessageW,
+    RegisterClassExW, STM_SETICON, SW_HIDE, SW_SHOWNA, SW_SHOWNOACTIVATE, SW_SHOWNORMAL, SendMessageW,
     SetForegroundWindow, SetWindowLongPtrW, ShowWindow, WINDOW_EX_STYLE,
     WINDOW_STYLE, WM_ACTIVATE, WM_CHAR, WM_CLOSE, WM_CTLCOLORSTATIC, WM_DESTROY, WM_DPICHANGED,
     WM_ERASEBKGND, WM_KEYDOWN, WM_LBUTTONUP, WM_MOUSEMOVE, WM_PAINT, WM_SETFOCUS, WM_SETFONT,
@@ -26,75 +27,47 @@ use windows::Win32::UI::WindowsAndMessaging::{
 };
 use windows::core::{PCWSTR, Result, w};
 
-use crate::constants::theme_palette::{
-    PICTURE_MEADOW, PICTURE_SKY, PICTURE_SUN, PICTURE_TEXT, ThemeColors,
-};
+use crate::constants::theme_palette::ThemeColors;
 use crate::constants::window_identifiers::{
-    OVERLAY_WINDOW_TITLE, PICTURE_PRACTICE_TEXT, PRACTICE_TEXT, WELCOME_WINDOW_CLASS_NAME,
-    WM_APP_PRACTICE_SUCCEEDED, WM_APP_SCREEN_TEXT_PRACTICE_SUCCEEDED,
+    OVERLAY_WINDOW_TITLE, PRACTICE_TEXT, WELCOME_WINDOW_CLASS_NAME, WM_APP_BEHAVIOR_CHANGED,
+    WM_APP_OWN_WINDOW_CLOSED, WM_APP_PRACTICE_SUCCEEDED, WM_APP_SCREEN_TEXT_PRACTICE_SUCCEEDED,
 };
-use crate::domain::ai_assistant::AiAssistant;
 use crate::domain::geometry::{LogicalPoint, LogicalRect, PhysicalPoint};
-use crate::domain::keyboard_shortcut::{KeyboardShortcut, ShortcutPurpose};
-use crate::localization::ui_text::{SHORTCUT_PLACEHOLDER, UiText};
+use crate::domain::update_mode::UpdateMode;
+use crate::localization::ui_language::UiLanguage;
 use crate::platform::application_icon::{load_application_icon, load_application_icon_at};
 use crate::platform::child_control::{
     TEXT_FIELD_CLASS_NAME, create_child_control, create_control_font, delete_graphics_object,
     place_child_control,
 };
+use crate::platform::display_environment::query_cursor_position;
 use crate::platform::native_window::{
     apply_suggested_bounds, apply_title_bar_theme, center_on_monitor, client_size_px,
     outer_size_px, request_redraw, to_color_reference, window_dpi_scale,
 };
 use crate::platform::system_theme::{is_dark_theme_active, resolve_theme_colors};
-use crate::platform::user_locale::resolve_ui_text;
-use crate::rendering::direct2d_canvas::{Direct2dCanvas, TextAlignment};
-use crate::rendering::form_controls::{
-    choice_area, control_bounds, draw_control_box, draw_segment, split_evenly,
-};
+use crate::platform::user_locale::resolve_ui_language;
 use crate::rendering::graphics_device::DrawingFactories;
 use crate::rendering::window_painter::WindowPainter;
 use crate::settings::settings_store::SettingsStore;
+use crate::settings::user_settings::UserSettings;
+use crate::welcome::welcome_layout::{
+    WINDOW_WIDTH_DIP, WelcomeCommand, WelcomeStep, command_at, controls_of, next_focus,
+};
+use crate::welcome::welcome_view::{
+    HEADER_ICON_BOUNDS, LOCATION_ICON_BOUNDS, PICTURE_CARD_BOUNDS, PRACTICE_BOUNDS,
+    PRACTICE_FONT_SIZE_DIP, WelcomeView,
+};
 
-const WINDOW_WIDTH_DIP: f32 = 420.0;
-const WINDOW_HEIGHT_DIP: f32 = 526.0;
-const HEADER_ICON_BOUNDS: LogicalRect = LogicalRect::new(24.0, 22.0, 36.0, 36.0);
-const TITLE_BOUNDS: LogicalRect = LogicalRect::new(72.0, 18.0, 324.0, 24.0);
-const SUBTITLE_BOUNDS: LogicalRect = LogicalRect::new(72.0, 41.0, 324.0, 20.0);
-/// The space above the practice text is where the bar opens.
-const CARD_BOUNDS: LogicalRect = LogicalRect::new(24.0, 76.0, 372.0, 138.0);
-const PRACTICE_BOUNDS: LogicalRect = LogicalRect::new(36.0, 140.0, 348.0, 32.0);
-const HINT_BOUNDS: LogicalRect = LogicalRect::new(32.0, 178.0, 356.0, 22.0);
-const PICTURE_CARD_BOUNDS: LogicalRect = LogicalRect::new(24.0, 226.0, 372.0, 112.0);
-const PICTURE_BOUNDS: LogicalRect = LogicalRect::new(36.0, 238.0, 140.0, 88.0);
-const PICTURE_SUN_BOUNDS: LogicalRect = LogicalRect::new(148.0, 246.0, 18.0, 18.0);
-const PICTURE_MEADOW_BOUNDS: LogicalRect = LogicalRect::new(36.0, 304.0, 140.0, 22.0);
-const PICTURE_TEXT_BOUNDS: LogicalRect = LogicalRect::new(36.0, 264.0, 140.0, 32.0);
-const PICTURE_HINT_BOUNDS: LogicalRect = LogicalRect::new(190.0, 238.0, 196.0, 88.0);
-const ASSISTANT_CARD_BOUNDS: LogicalRect = LogicalRect::new(24.0, 350.0, 372.0, 44.0);
-const ASSISTANT_LABEL_BOUNDS: LogicalRect = LogicalRect::new(36.0, 350.0, 116.0, 44.0);
-const ASSISTANT_CONTROL_RIGHT_DIP: f32 = 388.0;
-const LOCATION_ICON_BOUNDS: LogicalRect = LogicalRect::new(24.0, 423.0, 24.0, 24.0);
-const LOCATION_BOUNDS: LogicalRect = LogicalRect::new(60.0, 406.0, 336.0, 58.0);
-const BUTTON_BOUNDS: LogicalRect = LogicalRect::new(276.0, 474.0, 120.0, 32.0);
-const TITLE_FONT_SIZE_DIP: f32 = 17.0;
-const PRACTICE_FONT_SIZE_DIP: f32 = 22.0;
-const TEXT_FONT_SIZE_DIP: f32 = 13.0;
-const CARD_CORNER_RADIUS_DIP: f32 = 8.0;
-const BUTTON_CORNER_RADIUS_DIP: f32 = 6.0;
+const WINDOW_KEYS: [VIRTUAL_KEY; 3] = [VK_RETURN, VK_SPACE, VK_TAB];
 const CARRIAGE_RETURN: usize = 0x0D;
+const TABULATOR: usize = 0x09;
 const STATIC_CLASS_NAME: PCWSTR = w!("STATIC");
 /// `SS_ICON`: the control draws an icon.
 const ICON_CONTROL_STYLE: WINDOW_STYLE = WINDOW_STYLE(0x3);
 const PRACTICE_CONTROL_STYLE: WINDOW_STYLE = WINDOW_STYLE((ES_CENTER | ES_READONLY) as u32);
 const WELCOME_WINDOW_STYLE: WINDOW_STYLE =
     WINDOW_STYLE(WS_CAPTION.0 | WS_SYSMENU.0 | WS_CLIPCHILDREN.0);
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum WelcomeCommand {
-    SelectAssistant(AiAssistant),
-    Close,
-}
 
 struct IconControl {
     control: HWND,
@@ -108,20 +81,23 @@ pub struct WelcomeWindow {
     practice_font: Option<HFONT>,
     /// Background of the control that was painted last.
     control_brush: Option<HBRUSH>,
-    icon_controls: [IconControl; 2],
+    header_icon: IconControl,
+    /// Shows what to look for next to the clock.
+    location_icon: IconControl,
     painter: WindowPainter,
     factories: DrawingFactories,
     store: Rc<SettingsStore>,
-    hovered_command: Option<WelcomeCommand>,
-    has_practiced: bool,
-    has_read_screen_text: bool,
+    /// Learns when the user has changed how Wisp behaves.
+    notified_window: HWND,
+    view: WelcomeView,
 }
 
 impl WelcomeWindow {
     pub fn open(
-        position_hint: PhysicalPoint,
+        first_step: WelcomeStep,
         factories: DrawingFactories,
         store: Rc<SettingsStore>,
+        notified_window: HWND,
     ) -> Result<HWND> {
         unsafe {
             let window = create_native_window()?;
@@ -142,34 +118,44 @@ impl WelcomeWindow {
                 practice_control,
                 practice_font: None,
                 control_brush: None,
-                icon_controls: [
-                    create_icon_control(HEADER_ICON_BOUNDS)?,
-                    create_icon_control(LOCATION_ICON_BOUNDS)?,
-                ],
+                header_icon: create_icon_control(HEADER_ICON_BOUNDS)?,
+                location_icon: create_icon_control(LOCATION_ICON_BOUNDS)?,
                 painter: WindowPainter::new(window),
                 factories,
                 store,
-                hovered_command: None,
-                has_practiced: false,
-                has_read_screen_text: false,
+                notified_window,
+                view: WelcomeView {
+                    step: first_step,
+                    has_practiced: false,
+                    has_read_screen_text: false,
+                    hovered_command: None,
+                    focused_command: None,
+                },
             };
-            center_on_monitor(window, position_hint, || {
-                outer_size_px(window, WELCOME_WINDOW_STYLE, WINDOW_WIDTH_DIP, WINDOW_HEIGHT_DIP)
+            let height_dip = first_step.window_height_dip();
+            center_on_monitor(window, query_cursor_position(), || {
+                outer_size_px(window, WELCOME_WINDOW_STYLE, WINDOW_WIDTH_DIP, height_dip)
             });
             welcome_window.place_controls();
+            welcome_window.show_controls_of_step();
             welcome_window.apply_title_bar_theme();
 
             let state = Box::new(RefCell::new(welcome_window));
             SetWindowLongPtrW(window, GWLP_USERDATA, Box::into_raw(state) as isize);
-            let _ = ShowWindow(window, SW_SHOWNORMAL);
-            let _ = SetForegroundWindow(window);
+            if first_step == WelcomeStep::News {
+                // Can come at any time, so it must not take the keyboard away.
+                let _ = ShowWindow(window, SW_SHOWNOACTIVATE);
+            } else {
+                let _ = ShowWindow(window, SW_SHOWNORMAL);
+                let _ = SetForegroundWindow(window);
+            }
             Ok(window)
         }
     }
 
     /// Whether a gesture that ended at `point` can have selected the practice text.
     /// Moving the window by its title bar cannot, and neither can the picture, which
-    /// needs the shortcut, or a double-click on the choices below it.
+    /// needs the shortcut, or a double-click on anything below it.
     pub fn is_practice_gesture(
         welcome_window: HWND,
         source_window: HWND,
@@ -188,12 +174,12 @@ impl WelcomeWindow {
         is_inside_window
             && (0..width).contains(&client_point.x)
             && (0..height).contains(&client_point.y)
-            && !PICTURE_CARD_BOUNDS.contains(logical_point)
-            && !ASSISTANT_CARD_BOUNDS.contains(logical_point)
+            && logical_point.y < PICTURE_CARD_BOUNDS.y
+            && current_step(welcome_window) == Some(WelcomeStep::Practice)
     }
 
-    fn ui_text(&self) -> &'static UiText {
-        resolve_ui_text(self.store.current().language)
+    fn language(&self) -> UiLanguage {
+        resolve_ui_language(self.store.current().language)
     }
 
     fn theme_colors(&self) -> ThemeColors {
@@ -208,7 +194,7 @@ impl WelcomeWindow {
     /// Positions, icons, and font all depend on the DPI.
     fn place_controls(&mut self) {
         let scale = window_dpi_scale(self.window);
-        for slot in &mut self.icon_controls {
+        for slot in [&mut self.header_icon, &mut self.location_icon] {
             let size_px = scale.logical_to_physical_length(slot.bounds.width);
             let previous = std::mem::replace(&mut slot.icon, load_application_icon_at(size_px));
             if let Some(icon) = slot.icon {
@@ -234,23 +220,104 @@ impl WelcomeWindow {
         place_child_control(self.practice_control, PRACTICE_BOUNDS, scale);
     }
 
+    fn show_controls_of_step(&self) {
+        let show = |control, is_visible| unsafe {
+            let _ = ShowWindow(control, if is_visible { SW_SHOWNA } else { SW_HIDE });
+        };
+        show(self.practice_control, self.view.step == WelcomeStep::Practice);
+        show(self.location_icon.control, self.view.step == WelcomeStep::Buttons);
+    }
+
     fn command_at(&self, lparam: LPARAM) -> Option<WelcomeCommand> {
         let x = i32::from(lparam.0 as u16 as i16);
         let y = i32::from((lparam.0 >> 16) as u16 as i16);
         let point = to_logical_point(self.window, x, y);
-        if BUTTON_BOUNDS.contains(point) {
-            return Some(WelcomeCommand::Close);
-        }
-        assistant_choices()
-            .find(|(_, bounds)| bounds.contains(point))
-            .map(|(assistant, _)| WelcomeCommand::SelectAssistant(assistant))
+        command_at(self.view.step, self.language(), point)
     }
 
     fn set_hovered_command(&mut self, command: Option<WelcomeCommand>) {
-        if command != self.hovered_command {
-            self.hovered_command = command;
+        if command != self.view.hovered_command {
+            self.view.hovered_command = command;
             request_redraw(self.window);
         }
+    }
+
+    fn go_to(&mut self, step: Option<WelcomeStep>) {
+        let Some(step) = step else {
+            request_close(self.window);
+            return;
+        };
+        self.view.step = step;
+        self.view.hovered_command = None;
+        let has_focused_control = controls_of(step, self.language())
+            .iter()
+            .any(|(command, _)| Some(*command) == self.view.focused_command);
+        if !has_focused_control {
+            self.view.focused_command = None;
+        }
+        self.show_controls_of_step();
+        self.focus_practice_text();
+    }
+
+    /// Elsewhere, the window itself receives the keys.
+    fn focus_practice_text(&self) {
+        let is_practicing = self.view.step == WelcomeStep::Practice;
+        let receiver = if is_practicing { self.practice_control } else { self.window };
+        unsafe {
+            if GetFocus() != receiver {
+                let _ = SetFocus(Some(receiver));
+            }
+        }
+    }
+
+    fn execute(&mut self, command: WelcomeCommand) {
+        match command {
+            WelcomeCommand::ToggleCopyOnSelection => self.change_behavior(|settings| {
+                settings.copies_selection = !settings.copies_selection;
+            }),
+            WelcomeCommand::ToggleMiddleButtonPaste => self.change_behavior(|settings| {
+                settings.pastes_with_middle_button = !settings.pastes_with_middle_button;
+            }),
+            WelcomeCommand::ToggleAutomaticUpdates => self.change_behavior(|settings| {
+                let was_automatic = settings.updates == UpdateMode::Automatic;
+                settings.updates = UpdateMode::with_automatic_installation(!was_automatic);
+            }),
+            WelcomeCommand::SelectAssistant(assistant) => {
+                self.store.update(|settings| settings.assistant = assistant);
+            }
+            WelcomeCommand::ToggleSite(site) => {
+                self.store.update(|settings| settings.toggle_site_button(site));
+            }
+            WelcomeCommand::GoBack => self.go_to(self.view.step.previous()),
+            WelcomeCommand::Continue => self.go_to(self.view.step.next()),
+        }
+        request_redraw(self.window);
+    }
+
+    fn change_behavior(&self, change: impl FnOnce(&mut UserSettings)) {
+        self.store.update(change);
+        self.notify_application(WM_APP_BEHAVIOR_CHANGED);
+    }
+
+    fn notify_application(&self, message_id: u32) {
+        unsafe {
+            let _ = PostMessageW(Some(self.notified_window), message_id, WPARAM(0), LPARAM(0));
+        }
+    }
+
+    fn on_key_pressed(&mut self, key: VIRTUAL_KEY) -> bool {
+        match (key, self.view.focused_command) {
+            (VK_TAB, focused) => {
+                let is_backwards = unsafe { GetKeyState(i32::from(VK_SHIFT.0)) } < 0;
+                let next = next_focus(self.view.step, self.language(), focused, is_backwards);
+                self.view.focused_command = Some(next);
+                request_redraw(self.window);
+            }
+            (VK_RETURN, focused) => self.execute(focused.unwrap_or(WelcomeCommand::Continue)),
+            (VK_SPACE, Some(focused)) => self.execute(focused),
+            _ => return false,
+        }
+        true
     }
 
     fn on_mouse_moved(&mut self, lparam: LPARAM) {
@@ -298,25 +365,26 @@ impl WelcomeWindow {
                 let device_context = HDC(wparam.0 as *mut _);
                 return Some(self.control_background(device_context, HWND(lparam.0 as *mut _)));
             }
-            WM_SETFOCUS => unsafe {
-                let _ = SetFocus(Some(self.practice_control));
-            },
+            WM_SETFOCUS => self.focus_practice_text(),
+            WM_KEYDOWN => {
+                if !self.on_key_pressed(VIRTUAL_KEY(wparam.0 as u16)) {
+                    return None;
+                }
+            }
             WM_MOUSEMOVE => self.on_mouse_moved(lparam),
             WM_MOUSELEAVE => self.set_hovered_command(None),
-            WM_LBUTTONUP => match self.command_at(lparam) {
-                Some(WelcomeCommand::SelectAssistant(assistant)) => {
-                    self.store.update(|settings| settings.assistant = assistant);
-                    request_redraw(self.window);
+            WM_LBUTTONUP => {
+                if let Some(command) = self.command_at(lparam) {
+                    self.view.focused_command = None;
+                    self.execute(command);
                 }
-                Some(WelcomeCommand::Close) => request_close(self.window),
-                None => {}
-            },
+            }
             WM_APP_PRACTICE_SUCCEEDED => {
-                self.has_practiced = true;
+                self.view.has_practiced = true;
                 request_redraw(self.window);
             }
             WM_APP_SCREEN_TEXT_PRACTICE_SUCCEEDED => {
-                self.has_read_screen_text = true;
+                self.view.has_read_screen_text = true;
                 request_redraw(self.window);
             }
             WM_DPICHANGED if lparam.0 != 0 => {
@@ -329,7 +397,7 @@ impl WelcomeWindow {
                 self.apply_title_bar_theme();
                 request_redraw(self.window);
                 request_redraw(self.practice_control);
-                for slot in &self.icon_controls {
+                for slot in [&self.header_icon, &self.location_icon] {
                     request_redraw(slot.control);
                 }
                 return None;
@@ -340,116 +408,12 @@ impl WelcomeWindow {
     }
 
     fn paint(&mut self) {
-        let text = self.ui_text();
         let colors = self.theme_colors();
-        let (hint, hint_color) = if self.has_practiced {
-            (text.welcome_practice_done, colors.primary_text)
-        } else {
-            (text.welcome_practice_hint, colors.secondary_text)
-        };
-        let (picture_hint, picture_hint_color) = if self.has_read_screen_text {
-            (text.welcome_screen_text_done.to_string(), colors.primary_text)
-        } else {
-            let shortcut = self.store.current().shortcuts.get(ShortcutPurpose::ReadScreenText);
-            (screen_text_hint(text, shortcut), colors.secondary_text)
-        };
-        let selected_assistant = self.store.current().assistant;
-        let hovered_command = self.hovered_command;
-        self.painter
-            .paint(&self.factories, colors.window_background, |canvas| {
-                canvas.draw_text(
-                    text.welcome_title,
-                    TITLE_BOUNDS,
-                    TITLE_FONT_SIZE_DIP,
-                    true,
-                    colors.primary_text,
-                    TextAlignment::Leading,
-                );
-                canvas.draw_text(
-                    text.welcome_subtitle,
-                    SUBTITLE_BOUNDS,
-                    TEXT_FONT_SIZE_DIP,
-                    false,
-                    colors.secondary_text,
-                    TextAlignment::Leading,
-                );
-                canvas.fill_rounded_rectangle(
-                    CARD_BOUNDS,
-                    CARD_CORNER_RADIUS_DIP,
-                    colors.card_background,
-                );
-                canvas.draw_text(
-                    hint,
-                    HINT_BOUNDS,
-                    TEXT_FONT_SIZE_DIP,
-                    false,
-                    hint_color,
-                    TextAlignment::Center,
-                );
-                canvas.fill_rounded_rectangle(
-                    PICTURE_CARD_BOUNDS,
-                    CARD_CORNER_RADIUS_DIP,
-                    colors.card_background,
-                );
-                draw_picture(canvas);
-                canvas.draw_wrapped_text(
-                    &picture_hint,
-                    PICTURE_HINT_BOUNDS,
-                    TEXT_FONT_SIZE_DIP,
-                    picture_hint_color,
-                );
-                canvas.fill_rounded_rectangle(
-                    ASSISTANT_CARD_BOUNDS,
-                    CARD_CORNER_RADIUS_DIP,
-                    colors.card_background,
-                );
-                canvas.draw_text(
-                    text.settings_assistant,
-                    ASSISTANT_LABEL_BOUNDS,
-                    TEXT_FONT_SIZE_DIP,
-                    false,
-                    colors.primary_text,
-                    TextAlignment::Leading,
-                );
-                draw_control_box(canvas, assistant_control_bounds(), false, &colors);
-                for (assistant, bounds) in assistant_choices() {
-                    draw_segment(
-                        canvas,
-                        bounds,
-                        assistant.display_name(),
-                        TEXT_FONT_SIZE_DIP,
-                        assistant == selected_assistant,
-                        hovered_command == Some(WelcomeCommand::SelectAssistant(assistant)),
-                        &colors,
-                    );
-                }
-                canvas.draw_wrapped_text(
-                    text.welcome_location,
-                    LOCATION_BOUNDS,
-                    TEXT_FONT_SIZE_DIP,
-                    colors.primary_text,
-                );
-                canvas.fill_rounded_rectangle(
-                    BUTTON_BOUNDS,
-                    BUTTON_CORNER_RADIUS_DIP,
-                    colors.accent,
-                );
-                if hovered_command == Some(WelcomeCommand::Close) {
-                    canvas.fill_rounded_rectangle(
-                        BUTTON_BOUNDS,
-                        BUTTON_CORNER_RADIUS_DIP,
-                        colors.hover_background,
-                    );
-                }
-                canvas.draw_text(
-                    text.welcome_close,
-                    BUTTON_BOUNDS,
-                    TEXT_FONT_SIZE_DIP,
-                    false,
-                    colors.text_on_accent,
-                    TextAlignment::Center,
-                );
-            });
+        let language = self.language();
+        let settings = self.store.current();
+        self.painter.paint(&self.factories, colors.window_background, |canvas| {
+            self.view.draw(canvas, &settings, language, &colors);
+        });
     }
 }
 
@@ -457,7 +421,7 @@ impl Drop for WelcomeWindow {
     fn drop(&mut self) {
         delete_graphics_object(self.practice_font.take());
         delete_graphics_object(self.control_brush.take());
-        for slot in &mut self.icon_controls {
+        for slot in [&mut self.header_icon, &mut self.location_icon] {
             destroy_icon(slot.icon.take());
         }
     }
@@ -470,37 +434,6 @@ fn to_logical_point(window: HWND, x_px: i32, y_px: i32) -> LogicalPoint {
         scale.physical_to_logical_length(x_px),
         scale.physical_to_logical_length(y_px),
     )
-}
-
-fn assistant_control_bounds() -> LogicalRect {
-    control_bounds(ASSISTANT_CARD_BOUNDS, ASSISTANT_CONTROL_RIGHT_DIP)
-}
-
-fn assistant_choices() -> impl Iterator<Item = (AiAssistant, LogicalRect)> {
-    let places: [LogicalRect; AiAssistant::ALL.len()] =
-        split_evenly(choice_area(assistant_control_bounds()));
-    AiAssistant::ALL.into_iter().zip(places)
-}
-
-fn screen_text_hint(text: &UiText, shortcut: KeyboardShortcut) -> String {
-    text.welcome_screen_text_hint
-        .replace(SHORTCUT_PLACEHOLDER, &shortcut.to_string())
-}
-
-/// Text that cannot be selected, in front of a small landscape.
-fn draw_picture(canvas: &Direct2dCanvas<'_>) {
-    canvas.fill_rounded_rectangle(PICTURE_BOUNDS, BUTTON_CORNER_RADIUS_DIP, PICTURE_SKY);
-    let sun_radius = PICTURE_SUN_BOUNDS.width * 0.5;
-    canvas.fill_rounded_rectangle(PICTURE_SUN_BOUNDS, sun_radius, PICTURE_SUN);
-    canvas.fill_rounded_rectangle(PICTURE_MEADOW_BOUNDS, BUTTON_CORNER_RADIUS_DIP, PICTURE_MEADOW);
-    canvas.draw_text(
-        PICTURE_PRACTICE_TEXT,
-        PICTURE_TEXT_BOUNDS,
-        PRACTICE_FONT_SIZE_DIP,
-        true,
-        PICTURE_TEXT,
-        TextAlignment::Center,
-    );
 }
 
 fn create_native_window() -> Result<HWND> {
@@ -542,6 +475,14 @@ fn destroy_icon(icon: Option<HICON>) {
     }
 }
 
+/// `None` while the window is handling a message.
+fn current_step(welcome_window: HWND) -> Option<WelcomeStep> {
+    unsafe {
+        let state = GetWindowLongPtrW(welcome_window, GWLP_USERDATA) as *const RefCell<WelcomeWindow>;
+        Some(state.as_ref()?.try_borrow().ok()?.view.step)
+    }
+}
+
 /// Posted, because closing destroys the window that is handling a message.
 fn request_close(window: HWND) {
     unsafe {
@@ -559,12 +500,14 @@ unsafe extern "system" fn practice_control_procedure(
 ) -> LRESULT {
     unsafe {
         match message_id {
-            WM_KEYDOWN if VIRTUAL_KEY(wparam.0 as u16) == VK_RETURN => {
-                request_close(GetAncestor(control, GA_ROOT));
+            // The window operates its controls. Its answer can hide this one.
+            WM_KEYDOWN if WINDOW_KEYS.contains(&VIRTUAL_KEY(wparam.0 as u16)) => {
+                let window = GetAncestor(control, GA_ROOT);
+                let _ = PostMessageW(Some(window), WM_KEYDOWN, wparam, lparam);
                 LRESULT(0)
             }
             // The control would beep.
-            WM_CHAR if wparam.0 == CARRIAGE_RETURN => LRESULT(0),
+            WM_CHAR if [CARRIAGE_RETURN, TABULATOR].contains(&wparam.0) => LRESULT(0),
             WM_SETFOCUS => {
                 let result = DefSubclassProc(control, message_id, wparam, lparam);
                 // Nothing can be typed here.
@@ -588,9 +531,8 @@ unsafe extern "system" fn welcome_window_procedure(
             if message_id == WM_DESTROY {
                 SetWindowLongPtrW(window, GWLP_USERDATA, 0);
                 let welcome_window = Box::from_raw(state).into_inner();
-                welcome_window
-                    .store
-                    .update(|settings| settings.is_welcome_completed = true);
+                welcome_window.store.update(UserSettings::complete_welcome);
+                welcome_window.notify_application(WM_APP_OWN_WINDOW_CLOSED);
                 return LRESULT(0);
             }
             if let Ok(mut welcome_window) = (*state).try_borrow_mut()
@@ -600,67 +542,5 @@ unsafe extern "system" fn welcome_window_procedure(
             }
         }
         DefWindowProcW(window, message_id, wparam, lparam)
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::domain::keyboard_shortcut::ShortcutAssignments;
-    use crate::localization::ui_language::UiLanguage;
-    use crate::rendering::direct2d_canvas::{
-        measure_single_line_text_width_dip, measure_wrapped_text_height_dip,
-    };
-
-    #[test]
-    fn every_hint_names_the_shortcut() {
-        let shortcut = ShortcutAssignments::default().get(ShortcutPurpose::ReadScreenText);
-        for language in UiLanguage::ALL {
-            let hint = screen_text_hint(language.text(), shortcut);
-            assert!(hint.contains(&shortcut.to_string()), "{language:?}: {hint}");
-        }
-    }
-
-    /// Collects every overflow, so one run shows all translations to shorten.
-    #[test]
-    fn every_translation_fits_its_place() {
-        let factories = DrawingFactories::create().expect("drawing factories");
-        let mut overflows = Vec::new();
-        let longest_shortcut =
-            KeyboardShortcut::parse("Win + Ctrl + Alt + Shift + F12").expect("a shortcut");
-        for language in UiLanguage::ALL {
-            let text = language.text();
-            factories.set_text_locale(text.locale_name);
-            for (label, bounds, font_size, is_bold) in [
-                (text.welcome_title, TITLE_BOUNDS, TITLE_FONT_SIZE_DIP, true),
-                (text.welcome_subtitle, SUBTITLE_BOUNDS, TEXT_FONT_SIZE_DIP, false),
-                (text.welcome_practice_hint, HINT_BOUNDS, TEXT_FONT_SIZE_DIP, false),
-                (text.welcome_practice_done, HINT_BOUNDS, TEXT_FONT_SIZE_DIP, false),
-                (text.settings_assistant, ASSISTANT_LABEL_BOUNDS, TEXT_FONT_SIZE_DIP, false),
-                (text.welcome_close, BUTTON_BOUNDS, TEXT_FONT_SIZE_DIP, false),
-            ] {
-                let width =
-                    measure_single_line_text_width_dip(&factories, label, font_size, is_bold);
-                if width > bounds.width {
-                    overflows.push(format!("{language:?}: {label:?} {width} > {}", bounds.width));
-                }
-            }
-            for (label, bounds) in [
-                (text.welcome_location.to_string(), LOCATION_BOUNDS),
-                (screen_text_hint(text, longest_shortcut), PICTURE_HINT_BOUNDS),
-                (text.welcome_screen_text_done.to_string(), PICTURE_HINT_BOUNDS),
-            ] {
-                let height = measure_wrapped_text_height_dip(
-                    &factories,
-                    &label,
-                    TEXT_FONT_SIZE_DIP,
-                    bounds.width,
-                );
-                if height > bounds.height {
-                    overflows.push(format!("{language:?}: {label:?} {height} > {}", bounds.height));
-                }
-            }
-        }
-        assert!(overflows.is_empty(), "{}", overflows.join("\n"));
     }
 }

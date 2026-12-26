@@ -17,6 +17,10 @@ pub struct ReleaseVersion {
 }
 
 impl ReleaseVersion {
+    pub const fn new(major: u32, minor: u32, patch: u32) -> Self {
+        Self { major, minor, patch }
+    }
+
     /// Accepts exactly three numbers, so test versions such as `1.0.0-beta`
     /// are never offered.
     pub fn parse(text: &str) -> Option<Self> {

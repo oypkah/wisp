@@ -32,6 +32,14 @@ cargo test -- --ignored                          # uses the real clipboard and d
 4. `ActionRegistry` evaluates the enabled `SelectionAction`s against the `SelectionContext` and the `ActionEnvironment`, and the pill opens. `OverlayDismissalWatcher` holds the keyboard and window hooks only while it is visible.
 5. A clicked action returns an `ActionEffect` and never touches another application itself. The pill closes first; then copying and opening run on the UI thread, while cutting, pasting, and replacing run on `SelectionWorker`, and only if the recorded window is still active.
 
+### Copying and pasting with the mouse
+
+- "Copy when selecting" writes the clipboard on `SelectionWorker`, because the UI thread could come between a simulated copy and the restored contents of the next selection.
+- For pasting with the middle button, the hook holds back a press where the mouse cursor points to text, since only UI Automation knows whether there is a text field. `MiddleButtonPress` keeps the press until `SelectionWorker` has decided, and otherwise passes it on together with its release.
+- `is_text_field_at` has to correct two answers: Firefox calls its whole window read-only the first time it is asked, and Visual Studio reports the frame around its editor instead of the editor.
+- Mouse events that Wisp sends carry `OWN_INPUT_MARKER`, so the hook does not take them for gestures.
+- Before Wisp clicks into the text field, it waits until the click cannot count as the second one of a double-click, which would select a word that the pasted text replaces.
+
 ### Text selected with the keyboard
 
 - `KeyboardSelectionMode` decides when the pill opens: never, with a shortcut (the default), or automatically. `SelectionGesture` tells the readers how the text was selected.
@@ -76,7 +84,8 @@ To add a result or a built-in button, implement `SelectionAction` in `src/action
 
 ### Updates
 
-- `Updater` asks GitHub for the latest release on a short-lived background thread: when Wisp starts, and when the menu or the settings are opened a day after the last successful check. There is no timer.
+- `Updater` asks GitHub for the latest release on a short-lived background thread: when Wisp starts, and when the menu, the settings, or the bar are used a day after the last successful check. There is no timer.
+- `UpdateMode` decides what happens then. An automatic update restarts Wisp only while no bar or window is open and `SelectionWorker` is idle, and its failure is never reported. `attempted_update` in the settings keeps a faulty release from being installed again and again.
 - The new file is downloaded next to the running one and verified with the SHA-256 that GitHub lists. The UI thread then swaps both by renaming, because Windows allows neither overwriting nor deleting a running program, and starts the new version with `--replaces-process`. That one waits until the old process has ended.
 - A release needs the tag `v` plus the version in `Cargo.toml` and a file named `wisp.exe`. Without them it is ignored.
 - `WM_APP_UPDATE_PROGRESS` can get lost while the menu or the region frame is open, so the controller calls `process_update_steps` again afterwards.
@@ -103,6 +112,8 @@ To add a result or a built-in button, implement `SelectionAction` in `src/action
 ### Constraints that span modules
 
 - Wisp ignores selections in its own windows. The practice text field of `WelcomeWindow` is the only exception. Its second practice text is part of a picture and needs the shortcut.
+- `WelcomeWindow` leads new users through `WelcomeStep::TOUR` and shows everybody else `WelcomeStep::News` once after an update. That happens for each new value of `LATEST_NEWS_VERSION`, which stays the same for versions that only fix mistakes.
+- The settings and the welcome window post `WM_APP_BEHAVIOR_CHANGED` after a change that concerns the hooks, the shortcuts, or updates.
 - The user's clipboard must survive every operation. If it cannot be backed up, the copy shortcut is not sent. If a slow application copies only after the selection has been given up, `LateClipboardCopy` puts the contents back, unless the user has copied something in the meantime.
 - Editing shortcuts are never sent to terminals or File Explorer (`CLIPBOARD_FALLBACK_BLOCKED_WINDOW_CLASSES`). Chromium windows get `Ctrl+Insert` instead of `Ctrl+C`, which could interrupt an embedded terminal.
 - Replacing goes through the clipboard and `Ctrl+V`, because `ValuePattern.SetValue` in UI Automation replaces the whole field instead of the selection. `DeferredClipboardText` puts the user's clipboard back only after the application has read the text.

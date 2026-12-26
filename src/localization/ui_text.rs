@@ -105,7 +105,11 @@ pub struct UiText {
     pub settings_hint_applications: &'static str,
     pub settings_hint_about: &'static str,
     pub settings_hint_start_with_windows: &'static str,
-    pub settings_hint_check_for_updates: &'static str,
+    pub settings_hint_updates_ask: &'static str,
+    /// Replaces the hint while updates are installed without a question.
+    pub settings_hint_updates_automatic: &'static str,
+    pub settings_hint_copy_on_selection: &'static str,
+    pub settings_hint_middle_button_paste: &'static str,
     pub settings_hint_read_screen_text: &'static str,
     pub settings_hint_assistant: &'static str,
     pub settings_hint_language: &'static str,
@@ -120,7 +124,11 @@ pub struct UiText {
     pub settings_hint_open: &'static str,
     pub settings_hint_bank_account: &'static str,
     pub settings_start_with_windows: &'static str,
-    pub settings_check_for_updates: &'static str,
+    /// Asks what happens with new versions: nothing, a question, or an update.
+    pub settings_updates: &'static str,
+    pub settings_updates_ask: &'static str,
+    pub settings_copy_on_selection: &'static str,
+    pub settings_middle_button_paste: &'static str,
     /// Contains `VERSION_PLACEHOLDER`.
     pub settings_update_available: &'static str,
     /// The button that installs the update.
@@ -136,9 +144,10 @@ pub struct UiText {
     pub settings_hint_keyboard_selection: &'static str,
     /// Replaces the hint while a keyboard hook is needed.
     pub settings_hint_keyboard_listening: &'static str,
-    pub settings_keyboard_selection_off: &'static str,
+    /// The first and the last of the choices for the keyboard and for updates.
+    pub settings_off: &'static str,
+    pub settings_automatic: &'static str,
     pub settings_keyboard_selection_shortcut: &'static str,
-    pub settings_keyboard_selection_automatic: &'static str,
     /// Names the shortcut that opens the bar.
     pub settings_selection_shortcut: &'static str,
     pub settings_hint_selection_shortcut: &'static str,
@@ -196,6 +205,19 @@ pub struct UiText {
     /// Tells where to find Wisp. The `^` is the arrow that shows hidden icons.
     pub welcome_location: &'static str,
     pub welcome_close: &'static str,
+    /// Leads to the next step of the welcome window.
+    pub welcome_next: &'static str,
+    pub welcome_back: &'static str,
+    pub welcome_personalize_title: &'static str,
+    pub welcome_personalize_subtitle: &'static str,
+    /// Names a switch.
+    pub welcome_update_automatically: &'static str,
+    pub welcome_buttons_title: &'static str,
+    pub welcome_buttons_subtitle: &'static str,
+    /// Tells where the buttons for other websites are added.
+    pub welcome_buttons_note: &'static str,
+    /// Stands below `about_release_notes` after an update. Contains `VERSION_PLACEHOLDER`.
+    pub news_subtitle: &'static str,
 }
 
 #[cfg(test)]

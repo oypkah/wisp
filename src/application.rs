@@ -7,7 +7,7 @@ use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, WPARAM};
 use windows::Win32::UI::Controls::WM_MOUSELEAVE;
 use windows::Win32::UI::Input::KeyboardAndMouse::{TME_LEAVE, TRACKMOUSEEVENT, TrackMouseEvent};
 use windows::Win32::UI::WindowsAndMessaging::{
-    GetForegroundWindow, PostMessageW, WM_CONTEXTMENU, WM_HOTKEY, WM_LBUTTONUP, WM_MOUSEMOVE, WM_RBUTTONUP,
+    GetForegroundWindow, IsWindow, PostMessageW, WM_CONTEXTMENU, WM_HOTKEY, WM_LBUTTONUP, WM_MOUSEMOVE, WM_RBUTTONUP,
 };
 use windows::core::Result;
 
@@ -18,14 +18,14 @@ use crate::constants::layout_metrics::{
     PILL_CORNER_RADIUS_DIP, TOOLTIP_GAP_DIP, TOOLTIP_HEIGHT_DIP,
 };
 use crate::constants::theme_palette::ThemeColors;
+use crate::constants::update_constants::RELEASE_PAGE_URL;
 use crate::constants::window_identifiers::{
-    WM_APP_DISMISS_OVERLAY, WM_APP_EXCHANGE_RATES_READY, WM_APP_KEYBOARD_SELECTION,
-    WM_APP_KEYBOARD_SELECTION_MODE_CHANGED, WM_APP_LANGUAGE_CHANGED, WM_APP_OPEN_SETTINGS,
-    WM_APP_PRACTICE_SUCCEEDED, WM_APP_SCREEN_TEXT_PRACTICE_SUCCEEDED, WM_APP_SCREEN_TEXT_READY,
+    WM_APP_BEHAVIOR_CHANGED, WM_APP_DISMISS_OVERLAY, WM_APP_EXCHANGE_RATES_READY, WM_APP_KEYBOARD_SELECTION,
+    WM_APP_LANGUAGE_CHANGED, WM_APP_MIDDLE_BUTTON_PRESSED, WM_APP_OPEN_SETTINGS,
+    WM_APP_OWN_WINDOW_CLOSED, WM_APP_PRACTICE_SUCCEEDED, WM_APP_SCREEN_TEXT_PRACTICE_SUCCEEDED, WM_APP_SCREEN_TEXT_READY,
     WM_APP_SELECTION_GESTURE, WM_APP_SELECTION_READY, WM_APP_TRAY_ICON_EVENT,
     WM_APP_UPDATE_PROGRESS, WM_APP_UPDATE_STATE_CHANGED,
 };
-use crate::constants::update_constants::RELEASE_PAGE_URL;
 use crate::domain::bubble_shape::{ArrowEdge, BubbleShape};
 use crate::domain::geometry::{
     LogicalPoint, PhysicalPoint, PhysicalRect, PopupPlacementRequest, place_popup,
@@ -33,16 +33,18 @@ use crate::domain::geometry::{
 use crate::domain::keyboard_selection::KeyboardSelectionMode;
 use crate::domain::keyboard_shortcut::ShortcutPurpose;
 use crate::domain::selection_context::{SelectionContext, SelectionEditability};
+use crate::domain::update_mode::UpdateMode;
 use crate::exchange_rates::exchange_rate_provider::ExchangeRateProvider;
 use crate::localization::ui_text::UiText;
 use crate::platform::application_catalog::{executable_names_for_window, is_own_window};
 use crate::platform::display_environment::{
     MonitorDescriptor, is_fullscreen_application_active, query_cursor_position,
-    query_monitor_at_point,
+    query_monitor_at_point, window_at,
 };
 use crate::platform::global_shortcuts::{GlobalShortcuts, pressed_shortcut};
 use crate::platform::keyboard_selection_detector::KeyboardSelectionDetector;
 use crate::platform::local_time::today;
+use crate::platform::middle_button_press::MiddleButtonPress;
 use crate::platform::mouse_selection_detector::MouseSelectionDetector;
 use crate::platform::overlay_dismissal_watcher::OverlayDismissalWatcher;
 use crate::platform::overlay_window::{OverlayWindow, WindowMessageHandler};
@@ -68,9 +70,10 @@ use crate::selection::selection_worker::{
 };
 use crate::settings::settings_store::SettingsStore;
 use crate::settings::settings_window::{SettingsWindow, SettingsWindowServices};
-use crate::settings::user_settings::ThemePreference;
+use crate::settings::user_settings::{ThemePreference, UserSettings};
 use crate::update::executable_replacement::start_downloaded_executable;
-use crate::update::updater::{UpdateState, UpdateStep, Updater};
+use crate::update::updater::{UpdateState, UpdateStep, UpdateTrigger, Updater};
+use crate::welcome::welcome_layout::WelcomeStep;
 use crate::welcome::welcome_window::WelcomeWindow;
 
 /// Text read from the screen cannot be edited where it is.
@@ -115,6 +118,8 @@ pub struct ApplicationController {
     /// Only exists while the bar opens by itself for the keyboard.
     keyboard_selection_detector: Option<KeyboardSelectionDetector>,
     updater: Rc<Updater>,
+    /// Set while a new version waits until nobody would notice the restart.
+    is_restart_pending: bool,
     exchange_rate_provider: ExchangeRateProvider,
     settings_store: Rc<SettingsStore>,
     settings_window_handle: Option<HWND>,
@@ -140,12 +145,12 @@ impl ApplicationController {
         let mouse_detector = MouseSelectionDetector::install(overlay_window_handle)?;
 
         let settings_store = Rc::new(settings_store);
-        let welcome_window_handle = if settings_store.current().is_welcome_completed {
-            None
-        } else {
+        let first_welcome_step = first_welcome_step(&settings_store.current());
+        let welcome_window_handle = first_welcome_step.and_then(|first_step| {
             let factories = graphics_device.factories.clone();
-            WelcomeWindow::open(query_cursor_position(), factories, Rc::clone(&settings_store)).ok()
-        };
+            let store = Rc::clone(&settings_store);
+            WelcomeWindow::open(first_step, factories, store, overlay_window_handle).ok()
+        });
 
         let mut controller = Self {
             overlay_window_handle,
@@ -160,6 +165,7 @@ impl ApplicationController {
             global_shortcuts: Rc::new(GlobalShortcuts::new(overlay_window_handle)),
             keyboard_selection_detector: None,
             updater: Rc::new(Updater::new(overlay_window_handle)),
+            is_restart_pending: false,
             exchange_rate_provider: ExchangeRateProvider::new(overlay_window_handle),
             settings_store,
             settings_window_handle: None,
@@ -167,14 +173,18 @@ impl ApplicationController {
             active_session: None,
             is_paused: false,
         };
-        controller.apply_keyboard_settings();
-        controller.check_for_update();
+        controller.apply_behavior_settings();
         Ok(controller)
     }
 
-    fn apply_keyboard_settings(&mut self) {
+    fn apply_behavior_settings(&mut self) {
         self.global_shortcuts.register(self.settings_store.current().active_shortcuts());
         self.update_keyboard_detection();
+        let pastes_with_middle_button = self.settings_store.current().pastes_with_middle_button;
+        MiddleButtonPress::set_pasting_enabled(pastes_with_middle_button);
+        self.check_for_update();
+        self.install_update_automatically();
+        self.respect_changed_update_mode();
     }
 
     /// Wisp listens to the keyboard only while that can open the bar.
@@ -190,29 +200,90 @@ impl ApplicationController {
     }
 
     fn check_for_update(&self) {
-        if !self.settings_store.current().is_update_check_disabled {
+        if self.settings_store.current().updates != UpdateMode::Off {
             self.updater.check_if_due();
+        }
+    }
+
+    /// Only starts when a search has just ended or the settings have changed, so a
+    /// download that fails is not repeated all the time.
+    fn install_update_automatically(&self) {
+        let settings = self.settings_store.current();
+        let is_wanted = settings.updates == UpdateMode::Automatic
+            && self.updater.newer_version() != settings.attempted_update;
+        if is_wanted {
+            self.updater.start_download(UpdateTrigger::Automatic);
+        }
+    }
+
+    /// Offers a new version that is waiting for the restart, if Wisp may not install
+    /// it by itself any more.
+    fn respect_changed_update_mode(&mut self) {
+        let is_automatic = self.settings_store.current().updates == UpdateMode::Automatic;
+        if self.is_restart_pending && !is_automatic {
+            self.is_restart_pending = false;
+            self.updater.abandon_download();
         }
     }
 
     fn process_update_steps(&mut self) {
         while let Some(step) = self.updater.take_next_step() {
-            let has_failed = match step {
-                UpdateStep::StateChanged => false,
-                UpdateStep::DownloadFailed => true,
-                UpdateStep::ReadyToRestart => {
-                    if start_downloaded_executable().is_ok() {
-                        self.quit();
-                        return;
-                    }
-                    self.updater.abandon_download();
-                    true
+            match step {
+                UpdateStep::StateChanged => self.install_update_automatically(),
+                UpdateStep::DownloadFailed(trigger) => report_failed_update(trigger),
+                UpdateStep::ReadyToRestart(UpdateTrigger::User) => {
+                    self.restart_as_new_version(UpdateTrigger::User);
                 }
-            };
-            if has_failed {
-                open_url(RELEASE_PAGE_URL);
+                UpdateStep::ReadyToRestart(UpdateTrigger::Automatic) => {
+                    self.is_restart_pending = true;
+                    self.respect_changed_update_mode();
+                }
             }
             self.notify_settings_window_of_update();
+        }
+    }
+
+    fn restart_as_new_version(&mut self, trigger: UpdateTrigger) {
+        self.is_restart_pending = false;
+        if start_downloaded_executable().is_ok() {
+            self.quit();
+        } else {
+            self.updater.abandon_download();
+            report_failed_update(trigger);
+        }
+    }
+
+    /// Finishes an automatic update at a moment when it interrupts nothing. The next
+    /// chance is when the bar or a window of Wisp has been closed.
+    fn restart_if_unnoticed(&mut self) {
+        let is_window_open = [self.settings_window_handle, self.welcome_window_handle]
+            .into_iter()
+            .flatten()
+            .any(|window| unsafe { IsWindow(Some(window)) }.as_bool());
+        // The new version would not know that Wisp is paused.
+        let is_in_use = self.active_session.is_some()
+            || is_window_open
+            || self.is_paused
+            || self.selection_worker.is_busy();
+        if self.is_restart_pending && !is_in_use {
+            let version = self.updater.newer_version();
+            self.settings_store.update(|settings| settings.attempted_update = version);
+            self.restart_as_new_version(UpdateTrigger::Automatic);
+        }
+    }
+
+    fn on_middle_button_pressed(&self) {
+        let Some(point) = MiddleButtonPress::undecided_point() else {
+            return;
+        };
+        let window = window_at(point);
+        if is_own_window(window)
+            || self.is_application_excluded(window)
+            || is_fullscreen_application_active(self.overlay_window_handle)
+        {
+            MiddleButtonPress::pass_on();
+        } else {
+            self.selection_worker.request_paste_at_middle_button();
         }
     }
 
@@ -266,6 +337,7 @@ impl ApplicationController {
                 start_point: snapshot.start_point,
                 cursor_point: snapshot.cursor_point,
             },
+            copies_text: self.settings_store.current().copies_selection,
         });
     }
 
@@ -280,6 +352,7 @@ impl ApplicationController {
         self.selection_worker.request_extraction(ExtractionRequest {
             source_window_handle: active_window.0 as isize,
             gesture,
+            copies_text: false,
         });
     }
 
@@ -631,7 +704,7 @@ impl ApplicationController {
         };
         match command {
             Some(TrayMenuCommand::InstallUpdate) => {
-                self.updater.start_download();
+                self.updater.start_download(UpdateTrigger::User);
                 self.notify_settings_window_of_update();
             }
             Some(TrayMenuCommand::ReadScreenText) => self.read_screen_text(),
@@ -702,6 +775,25 @@ impl ApplicationController {
     }
 }
 
+/// New users get the whole tour, others only what an update has brought.
+fn first_welcome_step(settings: &UserSettings) -> Option<WelcomeStep> {
+    if !settings.is_welcome_completed {
+        Some(WelcomeStep::Practice)
+    } else if settings.has_unseen_news() {
+        Some(WelcomeStep::News)
+    } else {
+        None
+    }
+}
+
+/// The user can install the new version by hand, but only hears about that after
+/// having asked for it.
+fn report_failed_update(trigger: UpdateTrigger) {
+    if trigger == UpdateTrigger::User {
+        open_url(RELEASE_PAGE_URL);
+    }
+}
+
 fn notify_window(window: HWND, message_id: u32) {
     unsafe {
         // Fails harmlessly when the window has been closed.
@@ -757,11 +849,21 @@ impl WindowMessageHandler for ApplicationController {
             WM_APP_KEYBOARD_SELECTION => {
                 self.request_keyboard_selection(SelectionGesture::SelectionKeys);
             }
-            WM_APP_KEYBOARD_SELECTION_MODE_CHANGED => self.apply_keyboard_settings(),
-            WM_APP_UPDATE_PROGRESS => self.process_update_steps(),
+            WM_APP_BEHAVIOR_CHANGED => {
+                self.apply_behavior_settings();
+                self.notify_settings_window_of_update();
+            }
+            WM_APP_MIDDLE_BUTTON_PRESSED => self.on_middle_button_pressed(),
+            WM_APP_UPDATE_PROGRESS => {
+                self.process_update_steps();
+                self.restart_if_unnoticed();
+            }
+            WM_APP_OWN_WINDOW_CLOSED => self.restart_if_unnoticed(),
             WM_APP_EXCHANGE_RATES_READY => self.on_exchange_rates_ready(),
             WM_APP_DISMISS_OVERLAY => {
                 self.dismiss_overlay();
+                self.check_for_update();
+                self.restart_if_unnoticed();
             }
             WM_APP_TRAY_ICON_EVENT => self.on_tray_interaction((lparam.0 as u32) & 0xFFFF),
             WM_APP_OPEN_SETTINGS => self.open_settings(),

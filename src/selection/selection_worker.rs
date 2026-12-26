@@ -1,30 +1,45 @@
 //! Background thread that talks to other applications: it reads selections and
 //! edits them. Requests run one at a time because both share the clipboard.
 
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{self, Receiver, Sender, TryRecvError};
 use std::thread;
+use std::time::Duration;
 
 use windows::Win32::Foundation::{HWND, LPARAM, WPARAM};
 use windows::Win32::System::Com::{COINIT_MULTITHREADED, CoInitializeEx, CoUninitialize};
 use windows::Win32::UI::WindowsAndMessaging::{GetForegroundWindow, PostMessageW};
 
+use crate::constants::layout_metrics::{
+    CLICK_CLOCK_STEP_MS, MINIMUM_DRAG_DISTANCE_PHYSICAL_PX, WINDOW_ACTIVATION_MAX_ATTEMPTS,
+    WINDOW_ACTIVATION_POLL_INTERVAL_MS,
+};
 use crate::constants::window_identifiers::WM_APP_SELECTION_READY;
+use crate::domain::geometry::PhysicalPoint;
 use crate::domain::selection_context::{SelectionContext, SelectionEditability};
 use crate::platform::deferred_clipboard_text::DeferredClipboardText;
 use crate::platform::display_environment::{
-    query_keyboard_anchor, resolve_copy_shortcut_target_class,
+    accepts_editing_shortcuts, query_keyboard_anchor, resolve_copy_shortcut_target_class,
+    window_at,
 };
 use crate::platform::keyboard_selection_detector::KeyboardSelectionDetector;
+use crate::platform::middle_button_press::MiddleButtonPress;
+use crate::platform::mouse_input::{click_at, double_click_time};
+use crate::platform::mouse_selection_detector::MouseSelectionDetector;
 use crate::platform::system_clipboard::{
     ClipboardSnapshot, EditingShortcut, send_editing_shortcut, write_clipboard_unicode_text,
 };
 use crate::platform::wake_signal::WakeSignal;
 use crate::selection::selection_reader::{SelectionGesture, SelectionReader};
 use crate::selection::stale_selection_filter::StaleSelectionFilter;
+use crate::selection::ui_automation_reader::UiAutomationSelectionReader;
 
 pub struct ExtractionRequest {
     pub source_window_handle: isize,
     pub gesture: SelectionGesture,
+    /// Whether the text goes to the clipboard as soon as it has been read.
+    pub copies_text: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -45,6 +60,8 @@ enum WorkerRequest {
         edit: SelectionEdit,
         target_window_handle: isize,
     },
+    /// Decides about the press that `MiddleButtonPress` holds back.
+    PasteAtMiddleButton,
 }
 
 pub struct ExtractedSelection {
@@ -57,6 +74,7 @@ pub struct SelectionWorker {
     request_sender: Sender<WorkerRequest>,
     /// Set after each request, for a worker that still waits for an application.
     request_signal: WakeSignal,
+    is_busy: Arc<AtomicBool>,
     result_receiver: Receiver<ExtractedSelection>,
 }
 
@@ -66,6 +84,8 @@ impl SelectionWorker {
         let (request_sender, request_receiver) = mpsc::channel();
         let (result_sender, result_receiver) = mpsc::channel();
         let request_signal = WakeSignal::new();
+        let is_busy = Arc::new(AtomicBool::new(false));
+        let is_worker_busy = Arc::clone(&is_busy);
         let notified_window_handle = notified_window.0 as isize;
         thread::spawn(move || {
             run_worker(
@@ -73,12 +93,14 @@ impl SelectionWorker {
                 selection_reader.as_ref(),
                 &request_receiver,
                 request_signal,
+                &is_worker_busy,
                 &result_sender,
             );
         });
         Self {
             request_sender,
             request_signal,
+            is_busy,
             result_receiver,
         }
     }
@@ -94,7 +116,18 @@ impl SelectionWorker {
         });
     }
 
+    pub fn request_paste_at_middle_button(&self) {
+        self.send(WorkerRequest::PasteAtMiddleButton);
+    }
+
+    /// Whether Wisp must not end now, because the worker may have changed the
+    /// clipboard for a moment.
+    pub fn is_busy(&self) -> bool {
+        self.is_busy.load(Ordering::Acquire)
+    }
+
     fn send(&self, request: WorkerRequest) {
+        self.is_busy.store(true, Ordering::Release);
         let _ = self.request_sender.send(request);
         self.request_signal.set();
     }
@@ -109,6 +142,7 @@ fn run_worker(
     selection_reader: &dyn SelectionReader,
     request_receiver: &Receiver<WorkerRequest>,
     request_signal: WakeSignal,
+    is_busy: &AtomicBool,
     result_sender: &Sender<ExtractedSelection>,
 ) {
     unsafe {
@@ -117,7 +151,7 @@ fn run_worker(
 
     let mut stale_selection_filter = StaleSelectionFilter::default();
     while let Some(first_request) =
-        wait_for_request(selection_reader, request_receiver, request_signal)
+        wait_for_request(selection_reader, request_receiver, request_signal, is_busy)
     {
         let mut pending: Vec<WorkerRequest> = vec![first_request];
         pending.extend(request_receiver.try_iter());
@@ -148,6 +182,10 @@ fn run_worker(
                     selection_reader.stop_waiting_for_late_answer();
                     apply_edit(edit, target_window_handle);
                 }
+                WorkerRequest::PasteAtMiddleButton => {
+                    selection_reader.stop_waiting_for_late_answer();
+                    paste_at_middle_button();
+                }
             }
         }
     }
@@ -162,6 +200,7 @@ fn wait_for_request(
     selection_reader: &dyn SelectionReader,
     request_receiver: &Receiver<WorkerRequest>,
     request_signal: WakeSignal,
+    is_busy: &AtomicBool,
 ) -> Option<WorkerRequest> {
     loop {
         match request_receiver.try_recv() {
@@ -171,7 +210,10 @@ fn wait_for_request(
         }
         // The signal can also belong to a request that has already been handled.
         if !selection_reader.wait_for_late_answer(request_signal) {
-            return request_receiver.recv().ok();
+            is_busy.store(false, Ordering::Release);
+            let request = request_receiver.recv().ok();
+            is_busy.store(true, Ordering::Release);
+            return request;
         }
     }
 }
@@ -223,10 +265,57 @@ fn extract_selection(
     };
     let context = SelectionContext::try_new(captured.text, anchor_point)?
         .with_editability(editability);
+    // Here instead of on the UI thread, which could come between a simulated copy
+    // and the restored clipboard of the next selection.
+    if request.copies_text {
+        write_clipboard_unicode_text(context.raw_text());
+    }
     Some(ExtractedSelection {
         context,
         target_window_handle,
     })
+}
+
+/// Moves the text cursor to the mouse and pastes there. Everywhere except in text
+/// fields, the application gets the press after all.
+fn paste_at_middle_button() {
+    let Some(point) = MiddleButtonPress::undecided_point() else {
+        return;
+    };
+    let window = window_at(point);
+    if !accepts_editing_shortcuts(window) || !UiAutomationSelectionReader::is_text_field_at(point) {
+        MiddleButtonPress::pass_on();
+        return;
+    }
+    MiddleButtonPress::keep();
+    wait_until_click_stands_alone(point);
+    if click_at(point) && wait_until_active(window) {
+        send_editing_shortcut(EditingShortcut::Paste);
+    }
+}
+
+/// Together with an earlier click, this one would select a word, which the pasted
+/// text would replace. The clock of Windows advances in steps, so it is asked again
+/// after each wait. A click exactly at the end of the time still counts as the second.
+fn wait_until_click_stands_alone(point: PhysicalPoint) {
+    let previous_press = MouseSelectionDetector::latest_press();
+    if point.max_axis_distance_to(previous_press.point) > MINIMUM_DRAG_DISTANCE_PHYSICAL_PX {
+        return;
+    }
+    while let Some(remaining) = double_click_time().checked_sub(previous_press.elapsed()) {
+        thread::sleep(remaining.max(Duration::from_millis(CLICK_CLOCK_STEP_MS)));
+    }
+}
+
+fn wait_until_active(window: HWND) -> bool {
+    let is_active = || foreground_window_handle() == window.0 as isize;
+    for _ in 0..WINDOW_ACTIVATION_MAX_ATTEMPTS {
+        if is_active() {
+            return true;
+        }
+        thread::sleep(Duration::from_millis(WINDOW_ACTIVATION_POLL_INTERVAL_MS));
+    }
+    is_active()
 }
 
 fn foreground_window_handle() -> isize {
@@ -282,7 +371,6 @@ fn normalize_line_endings(text: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::domain::geometry::PhysicalPoint;
 
     fn gesture_at(x: i32) -> SelectionGesture {
         let point = PhysicalPoint::new(x, 0);
@@ -293,6 +381,7 @@ mod tests {
         WorkerRequest::Extract(ExtractionRequest {
             source_window_handle: 0,
             gesture: gesture_at(x),
+            copies_text: false,
         })
     }
 

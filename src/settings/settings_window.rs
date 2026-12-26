@@ -33,7 +33,8 @@ use crate::constants::theme_palette::{
     ThemeColors,
 };
 use crate::constants::window_identifiers::{
-    SETTINGS_WINDOW_CLASS_NAME, WM_APP_KEYBOARD_SELECTION_MODE_CHANGED, WM_APP_LANGUAGE_CHANGED,
+    SETTINGS_WINDOW_CLASS_NAME, WM_APP_BEHAVIOR_CHANGED, WM_APP_LANGUAGE_CHANGED,
+    WM_APP_OWN_WINDOW_CLOSED,
     WM_APP_UPDATE_STATE_CHANGED,
 };
 use crate::domain::action_identifier::ActionIdentifier;
@@ -63,7 +64,7 @@ use crate::platform::user_locale::{
 use crate::rendering::application_logo::draw_application_logo;
 use crate::rendering::direct2d_canvas::{Direct2dCanvas, TextAlignment};
 use crate::rendering::form_controls::{
-    CONTROL_CORNER_RADIUS_DIP, draw_control_box, draw_segment,
+    CONTROL_CORNER_RADIUS_DIP, draw_control_box, draw_focus_frame, draw_segment, draw_toggle,
 };
 use crate::rendering::graphics_device::DrawingFactories;
 use crate::rendering::popup_menu::{MenuEntry, MenuStyle, show_popup_menu};
@@ -76,8 +77,8 @@ use crate::settings::settings_layout::{
 };
 use crate::settings::settings_page::SettingsPage;
 use crate::settings::settings_store::SettingsStore;
-use crate::settings::user_settings::AccentPreference;
-use crate::update::updater::Updater;
+use crate::settings::user_settings::{AccentPreference, UserSettings};
+use crate::update::updater::{UpdateTrigger, Updater};
 
 const PAGE_TITLE_FONT_SIZE_DIP: f32 = 24.0;
 const LABEL_FONT_SIZE_DIP: f32 = 13.5;
@@ -86,9 +87,6 @@ const ROW_ICON_FONT_SIZE_DIP: f32 = 12.5;
 const GLYPH_FONT_SIZE_DIP: f32 = 15.0;
 const CHEVRON_FONT_SIZE_DIP: f32 = 10.0;
 const CARD_CORNER_RADIUS_DIP: f32 = 8.0;
-const TOGGLE_WIDTH_DIP: f32 = 38.0;
-const TOGGLE_HEIGHT_DIP: f32 = 20.0;
-const TOGGLE_KNOB_INSET_DIP: f32 = 4.0;
 const ROW_PADDING_DIP: f32 = 14.0;
 const SWATCH_DIAMETER_DIP: f32 = 14.0;
 const SWATCH_RING_DIAMETER_DIP: f32 = 20.0;
@@ -101,7 +99,6 @@ const GRIP_ROW_COUNT: u8 = 3;
 const DRAG_THRESHOLD_DIP: f32 = 4.0;
 const CUSTOM_COLOR_SLOT_COUNT: usize = 16;
 const EMPTY_COLOR_SLOT: COLORREF = COLORREF(0x00FF_FFFF);
-const FOCUS_STROKE_WIDTH_DIP: f32 = 2.0;
 const SCREEN_MARGIN_PX: i32 = 60;
 /// In front of the title of the page that is shown.
 const PAGE_MARK_WIDTH_DIP: f32 = 3.0;
@@ -498,20 +495,19 @@ impl SettingsWindow {
         };
         match command {
             SettingsCommand::ShowPage(page) => self.show_page(page),
-            SettingsCommand::InstallUpdate => self.services.updater.start_download(),
-            SettingsCommand::ToggleUpdateCheck => {
-                self.services.store.update(|settings| {
-                    settings.is_update_check_disabled = !settings.is_update_check_disabled;
-                });
-                if !self.services.store.current().is_update_check_disabled {
-                    self.services.updater.check_if_due();
-                }
+            SettingsCommand::InstallUpdate => self.services.updater.start_download(UpdateTrigger::User),
+            SettingsCommand::SelectUpdates(mode) => {
+                self.change_behavior(|settings| settings.updates = mode);
             }
+            SettingsCommand::ToggleCopyOnSelection => self.change_behavior(|settings| {
+                settings.copies_selection = !settings.copies_selection;
+            }),
+            SettingsCommand::ToggleMiddleButtonPaste => self.change_behavior(|settings| {
+                settings.pastes_with_middle_button = !settings.pastes_with_middle_button;
+            }),
             SettingsCommand::ToggleStartup => set_starts_with_windows(!starts_with_windows()),
             SettingsCommand::SelectKeyboardSelection(mode) => {
-                self.stop_recording_shortcut();
-                self.services.store.update(|settings| settings.keyboard_selection = mode);
-                self.notify_application(WM_APP_KEYBOARD_SELECTION_MODE_CHANGED);
+                self.change_behavior(|settings| settings.keyboard_selection = mode);
             }
             SettingsCommand::RecordShortcut(purpose) => {
                 let recorded_purpose = self.shortcut_field_state.recorded_purpose();
@@ -580,6 +576,13 @@ impl SettingsWindow {
             SettingsCommand::OpenAboutLink(link) => link.open(),
         }
         self.rebuild_layout();
+    }
+
+    /// The application registers its shortcuts again, which ends a recording.
+    fn change_behavior(&mut self, change: impl FnOnce(&mut UserSettings)) {
+        self.stop_recording_shortcut();
+        self.services.store.update(change);
+        self.notify_application(WM_APP_BEHAVIOR_CHANGED);
     }
 
     fn notify_application(&self, message_id: u32) {
@@ -717,13 +720,9 @@ impl SettingsWindow {
         let sites: Vec<WebSite> = {
             let settings = self.services.store.current();
             let language = resolve_ui_language(settings.language);
-            let has_button = |site| {
-                let target = WebButtonTarget::Site(site);
-                settings.web_buttons().iter().any(|button| button.target == target)
-            };
             WebSite::ALL
                 .into_iter()
-                .filter(|&site| site.is_offered_in(language) && !has_button(site))
+                .filter(|&site| site.is_offered_in(language) && !settings.has_site_button(site))
                 .collect()
         };
         let mut entries: Vec<MenuEntry> =
@@ -931,12 +930,8 @@ impl SettingsWindow {
                     bar.draw(canvas, scroll_offset, WINDOW_WIDTH_DIP, &colors);
                 }
                 if let Some(index) = self.focused_index {
-                    canvas.stroke_rounded_rectangle(
-                        self.layout.visible_bounds(index, scroll_offset),
-                        CONTROL_CORNER_RADIUS_DIP,
-                        FOCUS_STROKE_WIDTH_DIP,
-                        colors.accent,
-                    );
+                    let bounds = self.layout.visible_bounds(index, scroll_offset);
+                    draw_focus_frame(canvas, bounds, &colors);
                 }
             },
         );
@@ -1210,15 +1205,6 @@ fn link_glyph_bounds(row: LogicalRect) -> LogicalRect {
     )
 }
 
-fn toggle_track_bounds(row: LogicalRect) -> LogicalRect {
-    LogicalRect::new(
-        row.right() - ROW_PADDING_DIP - TOGGLE_WIDTH_DIP,
-        row.y + (row.height - TOGGLE_HEIGHT_DIP) * 0.5,
-        TOGGLE_WIDTH_DIP,
-        TOGGLE_HEIGHT_DIP,
-    )
-}
-
 fn draw_shortcut_field(
     canvas: &Direct2dCanvas<'_>,
     bounds: LogicalRect,
@@ -1228,12 +1214,7 @@ fn draw_shortcut_field(
 ) {
     draw_control_box(canvas, bounds, is_hovered, colors);
     if is_recording {
-        canvas.stroke_rounded_rectangle(
-            bounds,
-            CONTROL_CORNER_RADIUS_DIP,
-            FOCUS_STROKE_WIDTH_DIP,
-            colors.accent,
-        );
+        draw_focus_frame(canvas, bounds, colors);
     }
 }
 
@@ -1259,27 +1240,6 @@ fn text_bounds(visual: &ElementVisual, bounds: LogicalRect) -> LogicalRect {
         bounds.width - leading - trailing,
         bounds.height,
     )
-}
-
-fn draw_toggle(canvas: &Direct2dCanvas<'_>, row: LogicalRect, is_on: bool, colors: &ThemeColors) {
-    let track = toggle_track_bounds(row);
-    let radius = TOGGLE_HEIGHT_DIP * 0.5;
-    let knob_size = TOGGLE_HEIGHT_DIP - 2.0 * TOGGLE_KNOB_INSET_DIP;
-    let mut knob = LogicalRect::new(
-        track.x + TOGGLE_KNOB_INSET_DIP,
-        track.y + TOGGLE_KNOB_INSET_DIP,
-        knob_size,
-        knob_size,
-    );
-    let knob_color = if is_on {
-        canvas.fill_rounded_rectangle(track, radius, colors.accent);
-        knob.x = track.right() - TOGGLE_KNOB_INSET_DIP - knob_size;
-        colors.text_on_accent
-    } else {
-        canvas.stroke_rounded_rectangle(track, radius, 1.0, colors.toggle_off);
-        colors.toggle_off
-    };
-    canvas.fill_rounded_rectangle(knob, knob_size * 0.5, knob_color);
 }
 
 fn draw_dropdown(
@@ -1330,7 +1290,8 @@ unsafe extern "system" fn settings_window_procedure(
         if !state.is_null() {
             if message_id == WM_DESTROY {
                 SetWindowLongPtrW(window, GWLP_USERDATA, 0);
-                drop(Box::from_raw(state));
+                let settings_window = Box::from_raw(state).into_inner();
+                settings_window.notify_application(WM_APP_OWN_WINDOW_CLOSED);
                 return LRESULT(0);
             }
             // Messages that arrive while a menu or dialog of this window is open
@@ -1351,7 +1312,7 @@ mod tests {
     use crate::domain::keyboard_selection::KeyboardSelectionMode;
     use crate::domain::keyboard_shortcut::ShortcutPurpose;
     use crate::rendering::direct2d_canvas::measure_single_line_text_width_dip;
-    use crate::settings::user_settings::UserSettings;
+    use crate::rendering::form_controls::toggle_track_bounds;
     use crate::update::release::ReleaseVersion;
     use crate::update::updater::UpdateState;
 

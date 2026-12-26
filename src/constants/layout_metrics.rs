@@ -40,6 +40,8 @@ pub const SELECTION_TOUCH_TOLERANCE_PHYSICAL_PX: i32 = 8;
 /// Chromium only starts describing its contents when it is asked for the first
 /// time, so the first answer has no text.
 pub const FOCUSED_ELEMENT_MAX_ATTEMPTS: usize = 2;
+/// How many elements around the mouse are asked whether they are a text field.
+pub const TEXT_FIELD_SEARCH_DEPTH: usize = 12;
 
 /// Selection text constraints.
 /// Measured in UTF-16 units; longer selections are ignored rather than truncated.
@@ -74,6 +76,12 @@ pub const CLIPBOARD_OPEN_RETRY_INTERVAL_MS: u64 = 10;
 /// Clipboards larger than this are left alone instead of being backed up.
 pub const MAXIMUM_CLIPBOARD_SNAPSHOT_BYTES: usize = 256 * 1024 * 1024;
 pub const INPUT_MODIFIER_SETTLE_DELAY_MS: u64 = 15;
+/// At most this much time passes between two steps of the clock that Windows uses for
+/// the times of clicks.
+pub const CLICK_CLOCK_STEP_MS: u64 = 16;
+/// How long a window gets to become active after it has been clicked.
+pub const WINDOW_ACTIVATION_MAX_ATTEMPTS: usize = 50;
+pub const WINDOW_ACTIVATION_POLL_INTERVAL_MS: u64 = 10;
 
 /// Compositor GPU animation parameters.
 pub const SPRING_ANIMATION_DAMPING_RATIO: f32 = 0.82;

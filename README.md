@@ -22,7 +22,7 @@ Wisp opens a small frosted-glass bar above the text you select. It shows what it
 
 ## Contents
 
-[What it does](#what-it-does) · [Instant results](#instant-results) · [Text selected with the keyboard](#text-selected-with-the-keyboard) · [Text you cannot select](#text-you-cannot-select) · [Your own buttons](#your-own-buttons) · [Make it yours](#make-it-yours) · [Install](#install) · [What goes online](#what-goes-online) · [Questions](#questions) · [Contributing](#contributing) · [License](#license)
+[What it does](#what-it-does) · [Copy and paste with the mouse](#copy-and-paste-with-the-mouse) · [Instant results](#instant-results) · [Text selected with the keyboard](#text-selected-with-the-keyboard) · [Text you cannot select](#text-you-cannot-select) · [Your own buttons](#your-own-buttons) · [Make it yours](#make-it-yours) · [Install](#install) · [What goes online](#what-goes-online) · [Questions](#questions) · [Contributing](#contributing) · [License](#license)
 
 ## What it does
 
@@ -39,6 +39,13 @@ If the text cannot be edited, the result is copied instead. There are buttons fo
 | Cut, Paste | When the text can be edited |
 | Translate with Google | For text with letters. It translates into the language of Wisp |
 | Ask ChatGPT, Gemini, or Claude | For any text. You choose one of them in the settings |
+
+## Copy and paste with the mouse
+
+Two settings bring the habits of a terminal to every application. Both are off until you turn them on, in the welcome window or in the settings.
+
+- **Copy when selecting.** Text you select with the mouse is on the clipboard at once. The bar opens as usual.
+- **Paste with the middle button.** Click a text field with the mouse wheel, and Wisp pastes there. Everywhere else, the middle button does what it always did, such as opening a link in a new tab. Terminals and File Explorer are left alone.
 
 ## Instant results
 
@@ -97,7 +104,8 @@ Click the gear at the right end of the bar, or the Wisp icon next to the clock.
 - **Accent color.** The one in Windows, one of the suggested colors, or your own.
 - **Applications.** Choose where Wisp should stay closed.
 - **Start with Windows.** On by default.
-- **Check for updates.** On by default.
+- **Copy when selecting** and **paste with the middle button.** [Off by default](#copy-and-paste-with-the-mouse).
+- **Updates.** Automatically, only after you agree, or not at all.
 - **Language.** Wisp follows Windows and speaks Chinese (Simplified), Dutch, English, French, German, Italian, Japanese, Korean, Polish, Portuguese (Brazil), Russian, Spanish, Turkish, and Ukrainian.
 
 Right-click the icon next to the clock to update, pause, or quit Wisp.
@@ -110,7 +118,7 @@ Right-click the icon next to the clock to update, pause, or quit Wisp.
 
 Wisp is not signed, so Windows may show "Windows protected your PC" the first time. Click **More info** and then **Run anyway**, or build Wisp yourself.
 
-**To update it,** click **Update** in the settings, or right-click the icon next to the clock. Both offer it when there is a new version. Wisp downloads it, checks that the file is intact, and starts again with your settings. If it cannot replace its own file, it opens the download page instead.
+**Updates** install themselves. Wisp downloads the new version, checks that the file is intact, and starts again with your settings while you are not using it. If you would rather decide yourself, set **Updates** to **Ask first** in the settings. They then show an **Update** button when there is a new version, and so does the menu of the icon next to the clock. If Wisp cannot replace its own file, that button opens the download page instead.
 
 **To remove it,** turn off "Start with Windows" in the settings, quit Wisp, and delete the file and the folder `%APPDATA%\Wisp`.
 
@@ -130,7 +138,7 @@ The result is `target\release\wisp.exe`.
 
 ## What goes online
 
-Wisp looks for a new version on GitHub when it starts, and at most once a day when you open its menu or settings. Like every website, GitHub sees your IP address. Wisp sends nothing about you or your text, and you can turn this off with "Check for updates" in the settings. A new version is downloaded only when you click **Update**.
+Wisp looks for a new version on GitHub when it starts, and at most once a day while you use it. If there is one, Wisp downloads it. Like every website, GitHub sees your IP address. Wisp sends nothing about you or your text. Set "Updates" to "Ask first" in the settings, and a new version is downloaded only when you click **Update**, or to "Off", and Wisp does not look for one.
 
 When you select an amount in another currency, Wisp downloads the [daily rates](https://www.ecb.europa.eu/stats/eurofxref/eurofxref-daily.xml) of the European Central Bank, at most once a day. It gets the same list for everyone and converts on your computer, so the amount never leaves it. Turn off "Currency conversion" in the settings, and nothing is downloaded.
 

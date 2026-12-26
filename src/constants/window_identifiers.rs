@@ -49,9 +49,13 @@ pub const WM_APP_UPDATE_STATE_CHANGED: u32 = WM_APP + 11;
 pub const WM_APP_EXCHANGE_RATES_READY: u32 = WM_APP + 12;
 /// Posted by the keyboard hook when the keys of a selection are released.
 pub const WM_APP_KEYBOARD_SELECTION: u32 = WM_APP + 13;
-/// Posted by the settings window when the bar should react to the keyboard in
-/// another way.
-pub const WM_APP_KEYBOARD_SELECTION_MODE_CHANGED: u32 = WM_APP + 14;
+/// Posted by the settings or the welcome window when Wisp should react to the
+/// keyboard, the mouse, or updates in another way.
+pub const WM_APP_BEHAVIOR_CHANGED: u32 = WM_APP + 14;
+/// Posted by the mouse hook when it has held back a press of the middle button.
+pub const WM_APP_MIDDLE_BUTTON_PRESSED: u32 = WM_APP + 15;
+/// Posted when the settings or the welcome window has been closed.
+pub const WM_APP_OWN_WINDOW_CLOSED: u32 = WM_APP + 16;
 
 pub const TRAY_ICON_IDENTIFIER: u32 = 1;
 pub const SCREEN_TEXT_SHORTCUT_IDENTIFIER: i32 = 1;

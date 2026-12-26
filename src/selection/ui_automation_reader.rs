@@ -6,17 +6,18 @@
 use windows::Win32::Foundation::{HWND, POINT, RECT};
 use windows::Win32::System::Com::{CLSCTX_INPROC_SERVER, CoCreateInstance, CoTaskMemFree};
 use windows::Win32::System::Ole::SafeArrayDestroy;
+use windows::Win32::System::Variant::VARIANT;
 use windows::Win32::UI::Accessibility::{
     CUIAutomation, IUIAutomation, IUIAutomationElement, IUIAutomationTextPattern,
     IUIAutomationTextRange, IUIAutomationValuePattern, TextPatternRangeEndpoint_End,
-    TextPatternRangeEndpoint_Start, UIA_IsReadOnlyAttributeId, UIA_TextPatternId,
-    UIA_ValuePatternId,
+    TextPatternRangeEndpoint_Start, TreeScope_Children, UIA_IsReadOnlyAttributeId,
+    UIA_IsTextPatternAvailablePropertyId, UIA_TextPatternId, UIA_ValuePatternId,
 };
 
 use crate::constants::layout_metrics::{
-    FOCUSED_ELEMENT_MAX_ATTEMPTS, MAXIMUM_SELECTION_UTF16_LENGTH,
+    FOCUSED_ELEMENT_MAX_ATTEMPTS, MAXIMUM_SELECTION_UTF16_LENGTH, TEXT_FIELD_SEARCH_DEPTH,
 };
-use crate::domain::geometry::PhysicalRect;
+use crate::domain::geometry::{PhysicalPoint, PhysicalRect};
 use crate::domain::selection_context::SelectionEditability;
 use crate::selection::selection_reader::{CapturedSelection, SelectionGesture, SelectionReader};
 
@@ -36,6 +37,72 @@ impl UiAutomationSelectionReader {
                     Self::query_value_editability(&element)
                 })
         }
+    }
+
+    /// Asks whether typing is possible where the mouse is.
+    pub fn is_text_field_at(point: PhysicalPoint) -> bool {
+        let automation = unsafe {
+            CoCreateInstance::<_, IUIAutomation>(&CUIAutomation, None, CLSCTX_INPROC_SERVER)
+        };
+        automation.is_ok_and(|automation| {
+            (0..FOCUSED_ELEMENT_MAX_ATTEMPTS).any(|_| {
+                Self::query_editability_at(&automation, point) == SelectionEditability::Editable
+            })
+        })
+    }
+
+    /// The element at the point can be a part of the text field, such as a paragraph,
+    /// so those around it are asked as well until one of them knows. In Visual Studio
+    /// it is the frame of the editor, so in the end those inside it are asked too.
+    fn query_editability_at(
+        automation: &IUIAutomation,
+        point: PhysicalPoint,
+    ) -> SelectionEditability {
+        let screen_point = POINT { x: point.x, y: point.y };
+        let element = unsafe { automation.ElementFromPoint(screen_point) }.ok();
+        let walker = unsafe { automation.ControlViewWalker() }.ok();
+        let surrounding_elements = std::iter::successors(element.clone(), |element| unsafe {
+            walker.as_ref()?.GetParentElement(element).ok()
+        });
+        let enclosed_text = std::iter::once_with(|| {
+            Self::find_text_inside(automation, element.as_ref()?, point)
+        });
+        surrounding_elements
+            .take(TEXT_FIELD_SEARCH_DEPTH)
+            .chain(enclosed_text.flatten())
+            .map(|element| {
+                let text_range = unsafe {
+                    element
+                        .GetCurrentPatternAs::<IUIAutomationTextPattern>(UIA_TextPatternId)
+                        .and_then(|text_pattern| text_pattern.RangeFromPoint(screen_point))
+                };
+                match text_range {
+                    Ok(text_range) => Self::query_editability(&element, &text_range),
+                    Err(_) => Self::query_value_editability(&element),
+                }
+            })
+            .find(|editability| *editability != SelectionEditability::Unknown)
+            .unwrap_or(SelectionEditability::Unknown)
+    }
+
+    fn find_text_inside(
+        automation: &IUIAutomation,
+        element: &IUIAutomationElement,
+        point: PhysicalPoint,
+    ) -> Option<IUIAutomationElement> {
+        let text_element = unsafe {
+            let has_text = automation
+                .CreatePropertyCondition(
+                    UIA_IsTextPatternAvailablePropertyId,
+                    &VARIANT::from(true),
+                )
+                .ok()?;
+            element.FindFirst(TreeScope_Children, &has_text).ok()?
+        };
+        let area = unsafe { text_element.CurrentBoundingRectangle() }.ok()?;
+        PhysicalRect::new(area.left, area.top, area.right, area.bottom)
+            .contains(point)
+            .then_some(text_element)
     }
 
     fn query_value_editability(element: &IUIAutomationElement) -> SelectionEditability {
