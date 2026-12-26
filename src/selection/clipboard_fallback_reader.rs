@@ -7,8 +7,11 @@
 //!    with an arrow also select cells and files, which nobody wants copied.
 //!
 //! The previous clipboard contents (text, images, files) are restored afterwards.
-//! If they cannot be backed up, the copy shortcut is never sent.
+//! If they cannot be backed up, the copy shortcut is never sent. If a slow
+//! application copies only after the selection has been given up, they are
+//! restored then.
 
+use std::cell::RefCell;
 use std::thread;
 use std::time::Duration;
 
@@ -23,19 +26,30 @@ use crate::constants::layout_metrics::{
 use crate::platform::display_environment::{
     is_text_ibeam_cursor_active, resolve_copy_shortcut_target_class,
 };
+use crate::platform::late_clipboard_copy::LateClipboardCopy;
 use crate::platform::system_clipboard::{
     ClipboardSnapshot, EditingShortcut, are_interfering_modifiers_pressed,
     current_clipboard_sequence_number, is_line_copied_without_selection,
-    read_clipboard_unicode_text, send_editing_shortcut,
+    read_clipboard_unicode_text, send_editing_shortcut, wait_for_copy_completion,
 };
+use crate::platform::wake_signal::WakeSignal;
 use crate::selection::selection_reader::{CapturedSelection, SelectionGesture, SelectionReader};
 use crate::selection::ui_automation_reader::UiAutomationSelectionReader;
 
-pub struct ClipboardFallbackReader;
+#[derive(Default)]
+pub struct ClipboardFallbackReader {
+    late_copy: RefCell<Option<LateClipboardCopy>>,
+}
 
 impl ClipboardFallbackReader {
     pub fn new() -> Self {
-        Self
+        Self::default()
+    }
+
+    /// Returns how many simulated copies an application has not carried out yet.
+    fn finish_late_copy(&self) -> usize {
+        let late_copy = self.late_copy.take().and_then(LateClipboardCopy::put_back_if_replaced);
+        late_copy.map_or(0, |late_copy| late_copy.expected_copies())
     }
 }
 
@@ -66,6 +80,7 @@ impl SelectionReader for ClipboardFallbackReader {
         }
         let target_class = resolve_copy_shortcut_target_class(source_window)?;
 
+        let earlier_copies = self.finish_late_copy();
         let previous_contents = ClipboardSnapshot::capture()?;
         let initial_sequence_number = current_clipboard_sequence_number();
 
@@ -83,20 +98,45 @@ impl SelectionReader for ClipboardFallbackReader {
         }
 
         if !sequence_changed {
+            self.late_copy.replace(Some(LateClipboardCopy::expect(
+                previous_contents,
+                initial_sequence_number,
+                earlier_copies + 1,
+            )));
             return None;
         }
 
+        wait_for_copy_completion();
         // Checked after reading, because the text can only be read once the
         // application has placed all formats.
         let captured_text =
             read_clipboard_unicode_text().filter(|_| !is_line_copied_without_selection());
 
         previous_contents.restore();
+        // This may have been the earlier copy, so there is still one to come.
+        if earlier_copies > 0 {
+            self.late_copy.replace(Some(LateClipboardCopy::expect(
+                previous_contents,
+                current_clipboard_sequence_number(),
+                earlier_copies,
+            )));
+        }
 
         captured_text.map(|text| CapturedSelection {
             text,
             editability: UiAutomationSelectionReader::query_focused_editability(),
             visible_areas: None,
         })
+    }
+
+    fn wait_for_late_answer(&self, interruption: WakeSignal) -> bool {
+        let late_copy = self.late_copy.take().and_then(|late_copy| late_copy.wait(interruption));
+        let is_interrupted = late_copy.is_some();
+        self.late_copy.replace(late_copy);
+        is_interrupted
+    }
+
+    fn stop_waiting_for_late_answer(&self) {
+        self.finish_late_copy();
     }
 }

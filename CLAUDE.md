@@ -44,7 +44,8 @@ cargo test -- --ignored                          # uses the real clipboard and d
 
 - `ActionPlacement` divides the bar into three parts. A `Result` is something Wisp has found out about the selection, a `Button` is a tool for any text, and `End` is the button that opens the settings.
 - Results always come first. Only the first one that applies is shown, in the order of `ActionRegistry::with_default_actions`. The user can turn them off but not move them, so only buttons are in `action_order`.
-- A result has to be certain. Text that could mean something else has none, such as `03/04/2027` without a regional order, `5 pounds`, or a time in `CST`.
+- A result has to be certain. Text that could mean something else has none, such as `03/04/2027` without a regional order, `5 pounds`, a time in `CST`, or `09.00-18.00`, which is no subtraction.
+- `DecimalNumber` knows whether the result of a calculation is exact. A rounded one starts with `≈` instead of `=`.
 - `RegionalFormat` holds the formats set in Windows: separators, measurement system, order of dates, and currency. `NumberNotation` reads numbers and writes results in the notation of the selection.
 - `language_format.rs` lets Windows write weekdays, relative days, and names of currencies in the language of the interface.
 
@@ -102,7 +103,7 @@ To add a result or a built-in button, implement `SelectionAction` in `src/action
 ### Constraints that span modules
 
 - Wisp ignores selections in its own windows. The practice text field of `WelcomeWindow` is the only exception. Its second practice text is part of a picture and needs the shortcut.
-- The user's clipboard must survive every operation. If it cannot be backed up, the copy shortcut is not sent.
+- The user's clipboard must survive every operation. If it cannot be backed up, the copy shortcut is not sent. If a slow application copies only after the selection has been given up, `LateClipboardCopy` puts the contents back, unless the user has copied something in the meantime.
 - Editing shortcuts are never sent to terminals or File Explorer (`CLIPBOARD_FALLBACK_BLOCKED_WINDOW_CLASSES`). Chromium windows get `Ctrl+Insert` instead of `Ctrl+C`, which could interrupt an embedded terminal.
 - Replacing goes through the clipboard and `Ctrl+V`, because `ValuePattern.SetValue` in UI Automation replaces the whole field instead of the selection. `DeferredClipboardText` puts the user's clipboard back only after the application has read the text.
 - Settings live in `%APPDATA%\Wisp\settings.ini`; "start with Windows" lives only in the registry. Wisp turns it on once per user and notes that in the settings file.

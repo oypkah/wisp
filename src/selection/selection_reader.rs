@@ -4,6 +4,7 @@ use windows::Win32::Foundation::HWND;
 
 use crate::domain::geometry::{PhysicalPoint, PhysicalRect};
 use crate::domain::selection_context::SelectionEditability;
+use crate::platform::wake_signal::WakeSignal;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct CapturedSelection {
@@ -34,6 +35,15 @@ pub trait SelectionReader: Send {
         source_window: HWND,
         gesture: SelectionGesture,
     ) -> Option<CapturedSelection>;
+
+    /// Cleans up when an application answers only after its selection has been
+    /// given up. Returns `true` if `interruption` was set before that was finished.
+    fn wait_for_late_answer(&self, _interruption: WakeSignal) -> bool {
+        false
+    }
+
+    /// Something else is about to use the clipboard.
+    fn stop_waiting_for_late_answer(&self) {}
 }
 
 /// Evaluates an ordered chain of [`SelectionReader`] strategies, returning the
@@ -58,5 +68,15 @@ impl SelectionReader for FallbackChainSelectionReader {
             .iter()
             .filter_map(|reader| reader.read_selection(source_window, gesture))
             .find(|captured| !captured.text.trim().is_empty())
+    }
+
+    fn wait_for_late_answer(&self, interruption: WakeSignal) -> bool {
+        self.readers.iter().any(|reader| reader.wait_for_late_answer(interruption))
+    }
+
+    fn stop_waiting_for_late_answer(&self) {
+        for reader in &self.readers {
+            reader.stop_waiting_for_late_answer();
+        }
     }
 }

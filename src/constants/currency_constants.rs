@@ -15,6 +15,9 @@ pub const MAXIMUM_UNDATED_RATE_AGE_DAYS: i64 = 3;
 /// Even older ones are not used at all.
 pub const MAXIMUM_RATE_AGE_DAYS: i64 = 31;
 
+/// Larger amounts are no real money, and their result would not fit into the bar.
+pub const MAXIMUM_AMOUNT: f64 = 1e12;
+
 pub const APPROXIMATE_RESULT_PREFIX: &str = "≈ ";
 pub const PENDING_RESULT_LABEL: &str = "≈ …";
 /// Multiplied by the amount, this is about as long as the result will be.

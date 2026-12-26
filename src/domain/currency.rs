@@ -4,7 +4,7 @@
 use std::fmt;
 
 use crate::constants::currency_constants::{
-    CURRENCIES, OTHER_CURRENCY_MARKS, SHARED_CURRENCY_SYMBOLS,
+    CURRENCIES, MAXIMUM_AMOUNT, OTHER_CURRENCY_MARKS, SHARED_CURRENCY_SYMBOLS,
 };
 use crate::domain::calendar_date::CalendarDate;
 use crate::domain::written_number::{NumberNotation, NumberSeparators};
@@ -93,7 +93,7 @@ impl MoneyAmount {
             }
         };
         let value = notation.parse(&text[first_digit..=last_digit])?;
-        (value > 0.0).then_some(Self { value, currency })
+        (value > 0.0 && value <= MAXIMUM_AMOUNT).then_some(Self { value, currency })
     }
 
     /// `$2,573.11` with a decimal point and `2.573,11 €` with a decimal comma.
@@ -207,7 +207,7 @@ pub mod tests {
     fn other_text_is_not_an_amount() {
         for text in [
             "50", "$", "$0", "$50-60", "50 try", "50 all", "$50k", "$50 now", "about $50", "-$50",
-            "$1.2.3", "50 USD 60", "$50 €x",
+            "$1.2.3", "50 USD 60", "$50 €x", "$9999999999999999999",
         ] {
             assert_eq!(parse(text, "TRY"), None, "{text}");
         }

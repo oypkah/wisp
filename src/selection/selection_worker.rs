@@ -1,7 +1,7 @@
 //! Background thread that talks to other applications: it reads selections and
 //! edits them. Requests run one at a time because both share the clipboard.
 
-use std::sync::mpsc::{self, Receiver, Sender};
+use std::sync::mpsc::{self, Receiver, Sender, TryRecvError};
 use std::thread;
 
 use windows::Win32::Foundation::{HWND, LPARAM, WPARAM};
@@ -18,6 +18,7 @@ use crate::platform::keyboard_selection_detector::KeyboardSelectionDetector;
 use crate::platform::system_clipboard::{
     ClipboardSnapshot, EditingShortcut, send_editing_shortcut, write_clipboard_unicode_text,
 };
+use crate::platform::wake_signal::WakeSignal;
 use crate::selection::selection_reader::{SelectionGesture, SelectionReader};
 use crate::selection::stale_selection_filter::StaleSelectionFilter;
 
@@ -54,6 +55,8 @@ pub struct ExtractedSelection {
 
 pub struct SelectionWorker {
     request_sender: Sender<WorkerRequest>,
+    /// Set after each request, for a worker that still waits for an application.
+    request_signal: WakeSignal,
     result_receiver: Receiver<ExtractedSelection>,
 }
 
@@ -62,30 +65,38 @@ impl SelectionWorker {
     pub fn start(notified_window: HWND, selection_reader: Box<dyn SelectionReader>) -> Self {
         let (request_sender, request_receiver) = mpsc::channel();
         let (result_sender, result_receiver) = mpsc::channel();
+        let request_signal = WakeSignal::new();
         let notified_window_handle = notified_window.0 as isize;
         thread::spawn(move || {
             run_worker(
                 notified_window_handle,
                 selection_reader.as_ref(),
                 &request_receiver,
+                request_signal,
                 &result_sender,
             );
         });
         Self {
             request_sender,
+            request_signal,
             result_receiver,
         }
     }
 
     pub fn request_extraction(&self, request: ExtractionRequest) {
-        let _ = self.request_sender.send(WorkerRequest::Extract(request));
+        self.send(WorkerRequest::Extract(request));
     }
 
     pub fn request_edit(&self, edit: SelectionEdit, target_window_handle: isize) {
-        let _ = self.request_sender.send(WorkerRequest::Edit {
+        self.send(WorkerRequest::Edit {
             edit,
             target_window_handle,
         });
+    }
+
+    fn send(&self, request: WorkerRequest) {
+        let _ = self.request_sender.send(request);
+        self.request_signal.set();
     }
 
     pub fn take_latest_result(&self) -> Option<ExtractedSelection> {
@@ -97,6 +108,7 @@ fn run_worker(
     notified_window_handle: isize,
     selection_reader: &dyn SelectionReader,
     request_receiver: &Receiver<WorkerRequest>,
+    request_signal: WakeSignal,
     result_sender: &Sender<ExtractedSelection>,
 ) {
     unsafe {
@@ -104,7 +116,9 @@ fn run_worker(
     }
 
     let mut stale_selection_filter = StaleSelectionFilter::default();
-    while let Ok(first_request) = request_receiver.recv() {
+    while let Some(first_request) =
+        wait_for_request(selection_reader, request_receiver, request_signal)
+    {
         let mut pending: Vec<WorkerRequest> = vec![first_request];
         pending.extend(request_receiver.try_iter());
         discard_superseded_extractions(&mut pending);
@@ -130,13 +144,35 @@ fn run_worker(
                 WorkerRequest::Edit {
                     edit,
                     target_window_handle,
-                } => apply_edit(edit, target_window_handle),
+                } => {
+                    selection_reader.stop_waiting_for_late_answer();
+                    apply_edit(edit, target_window_handle);
+                }
             }
         }
     }
 
     unsafe {
         CoUninitialize();
+    }
+}
+
+/// Returns `None` when Wisp ends.
+fn wait_for_request(
+    selection_reader: &dyn SelectionReader,
+    request_receiver: &Receiver<WorkerRequest>,
+    request_signal: WakeSignal,
+) -> Option<WorkerRequest> {
+    loop {
+        match request_receiver.try_recv() {
+            Ok(request) => return Some(request),
+            Err(TryRecvError::Disconnected) => return None,
+            Err(TryRecvError::Empty) => {}
+        }
+        // The signal can also belong to a request that has already been handled.
+        if !selection_reader.wait_for_late_answer(request_signal) {
+            return request_receiver.recv().ok();
+        }
     }
 }
 

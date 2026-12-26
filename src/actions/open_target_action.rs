@@ -27,6 +27,11 @@ fn is_invalid_in_url(character: char) -> bool {
     character == '"' || character.is_whitespace()
 }
 
+/// A name, a number, or an address such as `[::1]`.
+fn can_begin_host(character: char) -> bool {
+    character.is_alphanumeric() || character == '['
+}
+
 /// Only plain addresses, because a mail program could read anything else in them
 /// as a command.
 fn is_email_address(text: &str) -> bool {
@@ -68,9 +73,12 @@ impl OpenTargetAction {
         }
 
         let lower = stripped.to_ascii_lowercase();
-        if (lower.starts_with(SCHEME_HTTPS_PREFIX) || lower.starts_with(SCHEME_HTTP_PREFIX))
+        let web_address = lower
+            .strip_prefix(SCHEME_HTTPS_PREFIX)
+            .or_else(|| lower.strip_prefix(SCHEME_HTTP_PREFIX));
+        // Computers in the local network have names without a dot.
+        if web_address.is_some_and(|address| address.starts_with(can_begin_host))
             && !stripped.contains(is_invalid_in_url)
-            && stripped.contains('.')
         {
             return Some(DetectedTarget::WebUrl(stripped.to_string()));
         }
@@ -255,6 +263,17 @@ mod tests {
             ))
         );
         assert!(OpenTargetAction::classify_target("just some selected sentence").is_none());
+    }
+
+    #[test]
+    fn addresses_in_the_local_network_need_no_dot() {
+        for text in ["http://localhost:3000", "https://intranet/wiki", "http://[::1]:8080/"] {
+            let expected = Some(DetectedTarget::WebUrl(text.to_string()));
+            assert_eq!(OpenTargetAction::classify_target(text), expected, "{text}");
+        }
+        for text in ["http://", "https://...", "https:///path", "http://?a=b.c"] {
+            assert!(OpenTargetAction::classify_target(text).is_none(), "{text}");
+        }
     }
 
     #[test]

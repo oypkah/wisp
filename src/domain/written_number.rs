@@ -1,13 +1,13 @@
 //! Reads numbers in the notations people use and writes results the same way.
 
+use crate::domain::decimal_number::DecimalNumber;
+
 const FALLBACK_DECIMAL_SEPARATOR: char = '.';
 /// Between groups of three digits, besides the comma and the point. The second
 /// and third one are spaces that do not break the line.
 const OTHER_GROUPING_SEPARATORS: &[char] = &[' ', '\u{A0}', '\u{202F}', '\'', '’'];
 const DIGITS_PER_GROUP: usize = 3;
-const MAXIMUM_EXACT_WHOLE_NUMBER: f64 = 1e15;
-const ROUNDING_NOISE: f64 = 1e-9;
-/// Kept for results such as 0.00001.
+/// Of rounded results, after the zeros in front.
 const SIGNIFICANT_DECIMALS: usize = 4;
 
 /// The separators set in Windows.
@@ -86,6 +86,11 @@ impl NumberNotation {
     /// Reads `1.450,50`, `1,450.50`, `1 450,50`, `1450.5`, and `1450,5`. A lone
     /// separator such as in `1.450` is ambiguous and is resolved by Windows.
     pub fn parse(&mut self, literal: &str) -> Option<f64> {
+        self.parse_decimal(literal).map(DecimalNumber::value)
+    }
+
+    /// The same as `parse`, for numbers to calculate with.
+    pub fn parse_decimal(&mut self, literal: &str) -> Option<DecimalNumber> {
         let cleaned = self.remove_other_grouping(literal)?;
         let is_number = cleaned.contains(|character: char| character.is_ascii_digit())
             && cleaned.chars().all(|character| {
@@ -134,7 +139,8 @@ impl NumberNotation {
         }
 
         let whole_digits = whole_part.replace(group_separator, "");
-        format!("0{whole_digits}.{fraction}").parse().ok()
+        let value = format!("0{whole_digits}.{fraction}").parse().ok()?;
+        Some(DecimalNumber::new(value, fraction.trim_end_matches('0').len()))
     }
 
     /// Turns `1 450,50` and `1'450.50` into numbers without groups.
@@ -152,18 +158,16 @@ impl NumberNotation {
         Some(ungrouped.replace(separator, ""))
     }
 
-    /// Groups the digits only if the selection does.
-    pub fn write_exact(&self, value: f64) -> String {
-        let is_whole = (value - value.round()).abs() < ROUNDING_NOISE
-            && value.abs() < MAXIMUM_EXACT_WHOLE_NUMBER;
-        let plain = if is_whole {
-            format!("{}", value.round() as i64)
-        } else {
+    /// Writes every decimal of an exact number. Groups the digits only if the
+    /// selection does.
+    pub fn write_decimal(&self, number: DecimalNumber) -> String {
+        let value = number.value();
+        let precision = number.exact_decimals().unwrap_or_else(|| {
             let leading_zeros = (-value.abs().log10()).floor().max(0.0) as usize;
-            let precision = SIGNIFICANT_DECIMALS + leading_zeros;
-            without_trailing_zeros(&format!("{value:.precision$}")).to_string()
-        };
-        self.write_separators(&plain, self.saw_digit_grouping)
+            SIGNIFICANT_DECIMALS + leading_zeros
+        });
+        let plain = format!("{value:.precision$}");
+        self.write_separators(without_trailing_zeros(&plain), self.saw_digit_grouping)
     }
 
     /// For converted values, which are rarely whole numbers.
@@ -200,7 +204,10 @@ impl NumberNotation {
 }
 
 fn without_trailing_zeros(plain: &str) -> &str {
-    if plain.contains('.') { plain.trim_end_matches('0').trim_end_matches('.') } else { plain }
+    let shortened =
+        if plain.contains('.') { plain.trim_end_matches('0').trim_end_matches('.') } else { plain };
+    // A small negative number that was rounded to zero.
+    if shortened == "-0" { "0" } else { shortened }
 }
 
 const fn opposite_separator(separator: char) -> char {

@@ -1,6 +1,8 @@
 //! Evaluates selected arithmetic expressions using a safe recursive-descent
 //! parser, adds up numbers on separate lines, and shows the result in the pill.
 
+use std::ops::Add;
+
 use crate::actions::selection_action::{
     ActionDescriptor, ActionEffect, ActionEnvironment, ActionPlacement, SelectionAction,
 };
@@ -8,14 +10,22 @@ use crate::constants::action_constants::{ACTION_ID_MATH_EVALUATION, RESULT_LABEL
 use crate::constants::layout_metrics::{
     MAXIMUM_DISPLAY_LABEL_CHARACTER_COUNT, MAXIMUM_MATH_EXPRESSION_BYTE_LENGTH,
 };
+use crate::constants::currency_constants::APPROXIMATE_RESULT_PREFIX;
+use crate::constants::date_constants::{
+    HOURS_PER_DAY, MAXIMUM_YEAR, MINIMUM_YEAR, MINUTES_PER_HOUR, MONTHS_PER_YEAR,
+};
 use crate::constants::theme_palette::GLYPH_CALCULATOR;
 use crate::domain::action_identifier::ActionIdentifier;
+use crate::domain::decimal_number::DecimalNumber;
 use crate::domain::selection_context::SelectionContext;
 use crate::domain::written_number::{NumberNotation, NumberSeparators};
 use crate::localization::ui_text::UiText;
 
 const PERCENT_SIGN: char = '%';
-const PERCENT: f64 = 0.01;
+const YEAR_DIGITS: usize = 4;
+const YEARS_PER_CENTURY: i64 = 100;
+/// Hours and minutes are often written with a point, as in `9.30`.
+const CLOCK_TIME_SEPARATOR: char = '.';
 /// Longer numbers without any separator are account or phone numbers.
 const MAXIMUM_UNGROUPED_DIGITS: usize = 9;
 
@@ -23,8 +33,17 @@ pub struct MathEvaluationAction;
 
 #[derive(Debug, PartialEq, Eq)]
 enum Calculation {
-    Expression(String),
+    Exact(String),
+    /// Has more decimals than are shown.
+    Rounded(String),
     Sum(String),
+}
+
+impl Calculation {
+    fn result(&self) -> &str {
+        let (Self::Exact(result) | Self::Rounded(result) | Self::Sum(result)) = self;
+        result
+    }
 }
 
 impl MathEvaluationAction {
@@ -32,10 +51,9 @@ impl MathEvaluationAction {
         let calculation = if text.trim().contains(['\n', '\r']) {
             Calculation::Sum(Self::add_up_lines(text, separators)?)
         } else {
-            Calculation::Expression(Self::evaluate_expression(text, separators)?)
+            Self::evaluate_expression(text, separators)?
         };
-        let (Calculation::Expression(result) | Calculation::Sum(result)) = &calculation;
-        (result.len() <= MAXIMUM_DISPLAY_LABEL_CHARACTER_COUNT).then_some(calculation)
+        (calculation.result().len() <= MAXIMUM_DISPLAY_LABEL_CHARACTER_COUNT).then_some(calculation)
     }
 
     /// The total of a column, with one number on each line and nothing else.
@@ -43,75 +61,89 @@ impl MathEvaluationAction {
         let mut notation = NumberNotation::new(separators);
         let mut numbers = Vec::new();
         for line in text.split(['\n', '\r']).map(str::trim).filter(|line| !line.is_empty()) {
-            let (sign, digits) = match line.strip_prefix(['-', '−']) {
-                Some(digits) => (-1.0, digits),
-                None => (1.0, line.strip_prefix('+').unwrap_or(line)),
+            let (is_negative, digits) = match line.strip_prefix(['-', '−']) {
+                Some(digits) => (true, digits),
+                None => (false, line.strip_prefix('+').unwrap_or(line)),
             };
             if Self::looks_like_identifier(digits) {
                 return None;
             }
-            numbers.push(sign * notation.parse(digits)?);
+            let number = notation.parse_decimal(digits)?;
+            numbers.push(if is_negative { -number } else { number });
         }
         // Numbered lines and years, whose total nobody needs.
-        let is_counting = numbers.windows(2).all(|pair| pair[1] - pair[0] == 1.0);
-        (numbers.len() > 1 && !is_counting).then(|| notation.write_exact(numbers.iter().sum()))
+        let is_counting = numbers.windows(2).all(|pair| (pair[1] - pair[0]).value() == 1.0);
+        let total = numbers.iter().copied().fold(DecimalNumber::ZERO, DecimalNumber::add);
+        let is_certain = numbers.len() > 1 && !is_counting && total.exact_decimals().is_some();
+        is_certain.then(|| notation.write_decimal(total))
     }
 
     fn looks_like_identifier(digits: &str) -> bool {
         let is_whole_number = digits.bytes().all(|byte| byte.is_ascii_digit());
-        let has_leading_zero = digits.len() > 1 && digits.starts_with('0');
-        is_whole_number && (has_leading_zero || digits.len() > MAXIMUM_UNGROUPED_DIGITS)
+        is_whole_number
+            && (Self::has_leading_zero(digits) || digits.len() > MAXIMUM_UNGROUPED_DIGITS)
     }
 
-    fn evaluate_expression(raw_input: &str, separators: NumberSeparators) -> Option<String> {
+    /// As in `0532` or `09.00`, but not in `0,5`.
+    fn has_leading_zero(number: &str) -> bool {
+        matches!(number.as_bytes(), [b'0', b'0'..=b'9', ..])
+    }
+
+    fn evaluate_expression(raw_input: &str, separators: NumberSeparators) -> Option<Calculation> {
         if raw_input.len() > MAXIMUM_MATH_EXPRESSION_BYTE_LENGTH {
             return None;
         }
-        let trimmed = raw_input.trim().trim_end_matches('=').trim();
-        let is_explicit_calculation = raw_input.trim_end().ends_with('=');
-        if trimmed.is_empty()
-            || trimmed.contains(['\n', '\r'])
-            || (!is_explicit_calculation && Self::looks_like_code_or_date(trimmed))
-        {
-            return None;
-        }
-
-        let has_binary_operator = trimmed
-            .chars()
-            .skip(1)
-            .any(|ch| matches!(ch, '+' | '-' | '*' | '/' | PERCENT_SIGN | '×' | '÷'));
-        if !has_binary_operator {
-            return None;
-        }
-
-        let normalized: String = trimmed
+        let normalized: String = raw_input
+            .trim()
+            .trim_end_matches('=')
+            .trim()
             .chars()
             .map(|ch| match ch {
                 '×' => '*',
                 '÷' => '/',
+                '−' => '-',
                 _ => ch,
             })
             .collect();
+        let is_explicit_calculation = raw_input.trim_end().ends_with('=');
+        if normalized.is_empty()
+            || normalized.contains(['\n', '\r'])
+            || (!is_explicit_calculation && Self::looks_like_code_or_range(&normalized, separators))
+        {
+            return None;
+        }
+
+        let has_binary_operator = normalized
+            .chars()
+            .skip(1)
+            .any(|ch| matches!(ch, '+' | '-' | '*' | '/' | PERCENT_SIGN));
+        if !has_binary_operator {
+            return None;
+        }
 
         let mut parser = ArithmeticParser::new(&normalized, separators);
         let term = parser.parse_addition_subtraction()?;
         parser.skip_whitespace();
-        if !parser.is_at_end() || term.is_percentage || !term.value.is_finite() {
+        if !parser.is_at_end() || term.is_percentage || !term.number.value().is_finite() {
             return None;
         }
 
-        let formatted = parser.notation.write_exact(term.value);
+        let formatted = parser.notation.write_decimal(term.number);
         // Avoid redundant results when the expression didn't simplify anything.
-        (formatted != normalized).then_some(formatted)
+        (formatted != normalized).then(|| match term.number.exact_decimals() {
+            Some(_) => Calculation::Exact(formatted),
+            None => Calculation::Rounded(formatted),
+        })
     }
 
-    /// Whole numbers joined by `-` or `/` without spaces are often phone
-    /// numbers, ranges, or dates (`555-1234`, `3-5`, `22/12`, `12/2026`).
-    /// A single `-` counts as subtraction when the first number is not the
-    /// smaller one and neither starts with zero (`1450-200`). Ending the
-    /// selection with `=` or adding spaces always calculates, except for
-    /// percentages, whose ranges are often written with spaces (`10 - 20 %`).
-    fn looks_like_code_or_date(text: &str) -> bool {
+    /// Numbers joined by `-` or `/` are often phone numbers, ranges, opening hours,
+    /// or dates (`555-1234`, `3-5`, `09.00-18.00`, `22/12`, `12/2026`). A single `-`
+    /// counts as subtraction when the first number is not the smaller one and
+    /// neither starts with zero (`1450-200`). Spaces make it a calculation, except
+    /// for hours and percentages, whose ranges are often written with them
+    /// (`9.30 - 17.00`, `10 - 20 %`). Ending the selection with `=` always
+    /// calculates.
+    fn looks_like_code_or_range(text: &str, separators: NumberSeparators) -> bool {
         let without_percent_signs: String;
         let text = if text.contains(PERCENT_SIGN) {
             without_percent_signs = text
@@ -122,28 +154,78 @@ impl MathEvaluationAction {
         } else {
             text
         };
-        let parts: Vec<&str> = text.split(['-', '/']).collect();
-        let are_all_whole_numbers = parts.len() >= 2
-            && parts
-                .iter()
-                .all(|part| !part.is_empty() && part.chars().all(|ch| ch.is_ascii_digit()));
-        if !are_all_whole_numbers {
+        // The country and area codes of phone numbers, as in `+1-(800)-555-1234`.
+        let parts: Vec<&str> = text
+            .trim_start_matches('+')
+            .split(['-', '/'])
+            .map(str::trim)
+            .map(|part| {
+                let inside = part.strip_prefix('(').and_then(|part| part.strip_suffix(')'));
+                inside.unwrap_or(part)
+            })
+            .collect();
+        let are_all_numbers = parts.len() >= 2
+            && parts.iter().all(|part| {
+                part.contains(|ch: char| ch.is_ascii_digit())
+                    && part.chars().all(|ch| ch.is_ascii_digit() || matches!(ch, '.' | ','))
+            });
+        if !are_all_numbers {
             return false;
+        }
+        let has_spaces = text.contains(char::is_whitespace);
+        if parts.iter().any(|part| Self::has_leading_zero(part)) {
+            return !has_spaces || parts.iter().all(|part| Self::is_clock_time(part));
         }
 
         if let [minuend, subtrahend] = parts[..]
             && text.contains('-')
         {
-            let has_leading_zero = |number: &str| number.len() > 1 && number.starts_with('0');
-            // Without leading zeros, a longer number is larger and equally
-            // long numbers sort alphabetically, so huge inputs cannot overflow.
-            let is_ascending = (minuend.len(), minuend) < (subtrahend.len(), subtrahend);
-            return is_ascending || has_leading_zero(minuend) || has_leading_zero(subtrahend);
+            let value_of = |number| NumberNotation::new(separators).parse_decimal(number);
+            let is_ascending = value_of(minuend) < value_of(subtrahend);
+            let are_hours = Self::is_clock_time(minuend) && Self::is_clock_time(subtrahend);
+            return is_ascending && (!has_spaces || are_hours);
         }
 
-        let is_day_and_month_like = parts.iter().all(|part| part.len() <= 2);
-        let is_month_and_year = parts.len() == 2 && parts[0].len() <= 2 && parts[1].len() == 4;
-        text.contains('-') || parts.len() == 3 || is_day_and_month_like || is_month_and_year
+        let are_all_whole_numbers = !text.contains(['.', ',']);
+        are_all_whole_numbers
+            && !has_spaces
+            && (text.contains('-') || parts.len() == 3 || Self::is_period(&parts))
+    }
+
+    /// Such as `9.30`.
+    fn is_clock_time(number: &str) -> bool {
+        number.split_once(CLOCK_TIME_SEPARATOR).is_some_and(|(hours, minutes)| {
+            let is_below = |digits: &str, limit| digits.parse().is_ok_and(|value: i64| value < limit);
+            minutes.len() == 2
+                && is_below(hours, HOURS_PER_DAY + 1)
+                && is_below(minutes, MINUTES_PER_HOUR)
+        })
+    }
+
+    /// Whole numbers that stand for a day, a month, or a year: `22/12`, `12/2026`,
+    /// `2026/12`, `2025/2026`, and `2025/26`.
+    fn is_period(parts: &[&str]) -> bool {
+        let [first, second] = parts else {
+            return false;
+        };
+        let year = |digits: &str| {
+            let year: i64 = digits.parse().ok()?;
+            let is_year =
+                digits.len() == YEAR_DIGITS && (MINIMUM_YEAR..=MAXIMUM_YEAR).contains(&year);
+            is_year.then_some(year)
+        };
+        match (first.len(), second.len()) {
+            (1..=2, 1..=2) => true,
+            (1..=2, YEAR_DIGITS) => year(second).is_some(),
+            (YEAR_DIGITS, YEAR_DIGITS) => year(first).is_some() && year(second).is_some(),
+            (YEAR_DIGITS, 2) => year(first).is_some_and(|year| {
+                let is_next_year = |number| (year + 1) % YEARS_PER_CENTURY == number;
+                second.parse().is_ok_and(|number| {
+                    (1..=MONTHS_PER_YEAR).contains(&number) || is_next_year(number)
+                })
+            }),
+            _ => false,
+        }
     }
 }
 
@@ -177,8 +259,11 @@ impl SelectionAction for MathEvaluationAction {
         let calculation =
             Self::calculate(context.trimmed_text(), environment.region.separators)?;
         let (display_label, tooltip) = match calculation {
-            Calculation::Expression(result) => {
+            Calculation::Exact(result) => {
                 (format!("{RESULT_LABEL_PREFIX}{result}"), environment.result_tooltip(context))
+            }
+            Calculation::Rounded(result) => {
+                (format!("{APPROXIMATE_RESULT_PREFIX}{result}"), environment.result_tooltip(context))
             }
             Calculation::Sum(result) => {
                 (format!("{}: {result}", text.label_sum), text.tooltip_result_copy)
@@ -194,7 +279,7 @@ impl SelectionAction for MathEvaluationAction {
 
     fn execute(&self, context: &SelectionContext, environment: &ActionEnvironment) -> ActionEffect {
         match Self::calculate(context.trimmed_text(), environment.region.separators) {
-            Some(Calculation::Expression(result)) => {
+            Some(Calculation::Exact(result) | Calculation::Rounded(result)) => {
                 ActionEffect::replace_or_copy(context, &result)
             }
             // A total belongs below the numbers, not in their place.
@@ -206,18 +291,18 @@ impl SelectionAction for MathEvaluationAction {
 
 #[derive(Clone, Copy)]
 struct Term {
-    value: f64,
+    number: DecimalNumber,
     /// Written with a percent sign, so it takes its size from what stands before it.
     is_percentage: bool,
 }
 
 impl Term {
-    const fn number(value: f64) -> Self {
-        Self { value, is_percentage: false }
+    const fn number(number: DecimalNumber) -> Self {
+        Self { number, is_percentage: false }
     }
 
-    const fn percentage(value: f64) -> Self {
-        Self { value: value * PERCENT, is_percentage: true }
+    fn percentage(number: DecimalNumber) -> Self {
+        Self { number: number.percent(), is_percentage: true }
     }
 }
 
@@ -254,10 +339,8 @@ impl<'a> ArithmeticParser<'a> {
         let mut accumulator = self.parse_multiplication_division()?;
         loop {
             self.skip_whitespace();
-            let sign = match self.bytes.get(self.cursor) {
-                Some(b'+') => 1.0,
-                Some(b'-') => -1.0,
-                _ => return Some(accumulator),
+            let Some(&operator @ (b'+' | b'-')) = self.bytes.get(self.cursor) else {
+                return Some(accumulator);
             };
             self.cursor += 1;
             let operand = self.parse_multiplication_division()?;
@@ -265,8 +348,16 @@ impl<'a> ArithmeticParser<'a> {
             if accumulator.is_percentage {
                 return None;
             }
-            let base = if operand.is_percentage { accumulator.value } else { 1.0 };
-            accumulator.value += sign * base * operand.value;
+            let operand = if operand.is_percentage {
+                accumulator.number * operand.number
+            } else {
+                operand.number
+            };
+            accumulator.number = if operator == b'+' {
+                accumulator.number + operand
+            } else {
+                accumulator.number - operand
+            };
         }
     }
 
@@ -285,14 +376,14 @@ impl<'a> ArithmeticParser<'a> {
             if operator == b'%' && follows_whitespace && precedes_digit {
                 return None;
             }
-            let operand = self.parse_unary()?.value;
-            if operator != b'*' && operand.abs() < f64::EPSILON {
+            let operand = self.parse_unary()?.number;
+            if operator != b'*' && operand == DecimalNumber::ZERO {
                 return None;
             }
             accumulator = Term::number(match operator {
-                b'*' => accumulator.value * operand,
-                b'/' => accumulator.value / operand,
-                _ => accumulator.value % operand,
+                b'*' => accumulator.number * operand,
+                b'/' => accumulator.number / operand,
+                _ => accumulator.number % operand,
             });
         }
     }
@@ -306,7 +397,7 @@ impl<'a> ArithmeticParser<'a> {
             }
             Some(b'-') => {
                 self.cursor += 1;
-                self.parse_unary().map(|term| Term { value: -term.value, ..term })
+                self.parse_unary().map(|term| Term { number: -term.number, ..term })
             }
             _ => self.parse_primary(),
         }
@@ -361,13 +452,13 @@ impl<'a> ArithmeticParser<'a> {
         is_percent_sign
     }
 
-    fn parse_number(&mut self) -> Option<f64> {
+    fn parse_number(&mut self) -> Option<DecimalNumber> {
         let start_index = self.cursor;
         while matches!(self.bytes.get(self.cursor), Some(b'0'..=b'9' | b'.' | b',' | b'_')) {
             self.cursor += 1;
         }
         let literal = std::str::from_utf8(&self.bytes[start_index..self.cursor]).ok()?;
-        self.notation.parse(literal)
+        self.notation.parse_decimal(literal)
     }
 }
 
@@ -394,12 +485,27 @@ mod tests {
         );
     }
 
+    fn evaluate(expression: &str, decimal: char) -> Option<Calculation> {
+        let separators = NumberSeparators::with_decimal(decimal);
+        MathEvaluationAction::evaluate_expression(expression, separators)
+    }
+
     fn turkish(expression: &str) -> Option<String> {
-        MathEvaluationAction::evaluate_expression(expression, NumberSeparators::with_decimal(','))
+        evaluate(expression, ',').map(|calculation| calculation.result().to_string())
     }
 
     fn english(expression: &str) -> Option<String> {
-        MathEvaluationAction::evaluate_expression(expression, NumberSeparators::with_decimal('.'))
+        evaluate(expression, '.').map(|calculation| calculation.result().to_string())
+    }
+
+    #[test]
+    fn rounded_results_are_marked() {
+        for (text, result) in [("100/7", "14.2857"), ("2/3000", "0.0006667")] {
+            let expected = Some(Calculation::Rounded(result.to_string()));
+            assert_eq!(evaluate(text, '.'), expected, "{text}");
+        }
+        assert_eq!(evaluate("100/7*7", '.'), Some(Calculation::Rounded("100".to_string())));
+        assert_eq!(evaluate("100/8", '.'), Some(Calculation::Exact("12.5".to_string())));
     }
 
     #[test]
@@ -452,6 +558,45 @@ mod tests {
     fn keeps_small_results_and_hides_floating_point_noise() {
         assert_eq!(english("1/100000").as_deref(), Some("0.00001"));
         assert_eq!(english("0.1 + 0.2 - 0.3").as_deref(), Some("0"));
+    }
+
+    #[test]
+    fn exact_results_keep_all_their_decimals() {
+        assert_eq!(turkish("19,99999 + 1").as_deref(), Some("20,99999"));
+        assert_eq!(turkish("1,12345 + 1").as_deref(), Some("2,12345"));
+        assert_eq!(turkish("2,00004 * 3").as_deref(), Some("6,00012"));
+        assert_eq!(turkish("1/10000000000").as_deref(), Some("0,0000000001"));
+        assert_eq!(turkish("1000,1 - 1000").as_deref(), Some("0,1"));
+        assert_eq!(total("1,12345\n1").as_deref(), Some("2,12345"));
+    }
+
+    #[test]
+    fn numbers_with_dashes_and_slashes_are_often_no_calculation() {
+        for text in [
+            "09.00-18.00", "9.30-17.00", "22.00-06.00", "09.00/18.00", "09.00 - 18.00",
+            "9.30 - 17.00", "15.03-20.03", "0,5-1,5", "10.000-20.000", "+90-532-123-4567",
+            "(212)-555-1234", "+1-(800)-555-1234", "2025/2026", "2025/26", "2026/12",
+        ] {
+            assert_eq!(turkish(text), None, "{text}");
+        }
+        for (text, result) in [
+            ("20.000-10.000", "10.000"),
+            ("0,5-0,3", "0,2"),
+            ("(10-3)-2", "5"),
+            ("2000/25", "80"),
+            ("9.30-17.00=", "-7.7"),
+            ("9,30 - 170,00", "-160,7"),
+            ("1234 - 05", "1229"),
+        ] {
+            assert_eq!(turkish(text).as_deref(), Some(result), "{text}");
+        }
+    }
+
+    #[test]
+    fn the_minus_sign_of_typography_subtracts_too() {
+        assert_eq!(turkish("10 − 3").as_deref(), Some("7"));
+        assert_eq!(turkish("5 * −2").as_deref(), Some("-10"));
+        assert_eq!(turkish("555−1234"), None);
     }
 
     #[test]

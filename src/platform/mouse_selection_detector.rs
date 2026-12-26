@@ -38,6 +38,10 @@ static BUTTON_DOWN_X_PX: AtomicI32 = AtomicI32::new(0);
 static BUTTON_DOWN_Y_PX: AtomicI32 = AtomicI32::new(0);
 static BUTTON_DOWN_TIMESTAMP_MS: AtomicU64 = AtomicU64::new(0);
 
+/// When the left button was last released, wherever the cursor is, except at the
+/// end of a selection gesture.
+static LATEST_CLICK_TIMESTAMP_MS: AtomicU64 = AtomicU64::new(0);
+
 static PREVIOUS_CLICK_X_PX: AtomicI32 = AtomicI32::new(0);
 static PREVIOUS_CLICK_Y_PX: AtomicI32 = AtomicI32::new(0);
 static PREVIOUS_CLICK_TIMESTAMP_MS: AtomicU64 = AtomicU64::new(0);
@@ -81,6 +85,10 @@ impl MouseSelectionDetector {
             OVERLAY_BOTTOM_PX.store(bounds.bottom, Ordering::Release);
         }
         IS_OVERLAY_VISIBLE.store(is_visible, Ordering::Release);
+    }
+
+    pub fn latest_click_timestamp_ms() -> u64 {
+        LATEST_CLICK_TIMESTAMP_MS.load(Ordering::Acquire)
     }
 
     pub fn read_latest_gesture_snapshot() -> GestureSnapshot {
@@ -136,6 +144,7 @@ unsafe extern "system" fn low_level_mouse_procedure(
         let mouse_event = unsafe { &*(lparam.0 as *const MSLLHOOKSTRUCT) };
         let cursor_point = PhysicalPoint::new(mouse_event.pt.x, mouse_event.pt.y);
         let message_id = wparam.0 as u32;
+        let mut is_selection_gesture = false;
 
         match message_id {
             WM_LBUTTONDOWN => {
@@ -198,7 +207,8 @@ unsafe extern "system" fn low_level_mouse_procedure(
                     false
                 };
 
-                if is_drag_selection || is_multi_click_selection {
+                is_selection_gesture = is_drag_selection || is_multi_click_selection;
+                if is_selection_gesture {
                     let source_window = unsafe { WindowFromPoint(mouse_event.pt) };
                     let overlay_raw = TARGET_OVERLAY_HWND.load(Ordering::Acquire);
                     if (source_window.0 as isize) != overlay_raw {
@@ -214,7 +224,34 @@ unsafe extern "system" fn low_level_mouse_procedure(
             }
             _ => {}
         }
+        if message_id == WM_LBUTTONUP && !is_selection_gesture {
+            LATEST_CLICK_TIMESTAMP_MS.store(unsafe { GetTickCount64() }, Ordering::Release);
+        }
     }
 
     unsafe { CallNextHookEx(None, code, wparam, lparam) }
+}
+
+#[cfg(test)]
+mod tests {
+    use windows::Win32::Foundation::POINT;
+
+    use super::*;
+
+    fn send(message_id: u32, x: i32) {
+        let event = MSLLHOOKSTRUCT { pt: POINT { x, y: 0 }, ..Default::default() };
+        let event_pointer = LPARAM(&raw const event as isize);
+        unsafe { low_level_mouse_procedure(0, WPARAM(message_id as usize), event_pointer) };
+    }
+
+    #[test]
+    fn selecting_text_is_not_a_click() {
+        send(WM_LBUTTONDOWN, 0);
+        send(WM_LBUTTONUP, 10 * MINIMUM_DRAG_DISTANCE_PHYSICAL_PX);
+        assert_eq!(MouseSelectionDetector::latest_click_timestamp_ms(), 0);
+
+        send(WM_LBUTTONDOWN, 0);
+        send(WM_LBUTTONUP, 0);
+        assert_ne!(MouseSelectionDetector::latest_click_timestamp_ms(), 0);
+    }
 }

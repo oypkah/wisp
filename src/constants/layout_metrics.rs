@@ -51,6 +51,14 @@ pub const MAXIMUM_WEB_SEARCH_QUERY_CHARACTER_COUNT: usize = 512;
 /// Clipboard fallback timings.
 pub const CLIPBOARD_COPY_POLL_INTERVAL_MS: u64 = 12;
 pub const CLIPBOARD_COPY_MAX_ATTEMPTS: usize = 25;
+/// How long an application gets to finish a copy that it has begun. Some try for
+/// a second when another program reads the clipboard at the same time.
+pub const MAXIMUM_COPY_COMPLETION_WAIT_MS: u32 = 1_500;
+/// How long a slow application gets to copy after all. The bar no longer opens
+/// then, but the user's own clipboard contents are put back.
+pub const MAXIMUM_LATE_COPY_WAIT_MS: u64 = 3_000;
+/// Contents that arrive this soon after a click were copied by the user.
+pub const OWN_COPY_AFTER_CLICK_MS: u64 = 250;
 /// How long an application gets to start reading pasted text.
 pub const MAXIMUM_PASTE_WAIT_MS: u64 = 3_000;
 /// Pause between reading pasted text and putting the user's own clipboard

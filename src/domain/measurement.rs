@@ -282,6 +282,7 @@ mod tests {
             ("72°F", "22,2 °C"),
             ("-40 °F", "-40 °C"),
             ("32℉", "0 °C"),
+            ("31,95 °F", "0 °C"),
         ] {
             assert_eq!(to_metric(text).as_deref(), Some(expected), "{text}");
         }

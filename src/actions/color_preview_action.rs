@@ -18,6 +18,8 @@ struct ParsedColorMatch {
     complementary_representation: String,
 }
 
+const OPAQUE: u8 = 0xFF;
+
 pub struct ColorPreviewAction;
 
 impl ColorPreviewAction {
@@ -47,14 +49,18 @@ impl ColorPreviewAction {
         };
 
         let (red, green, blue, alpha) = match hex_digits.len() {
-            3 => (expand_nibble(0)?, expand_nibble(1)?, expand_nibble(2)?, 0xFF),
-            6 => (parse_pair(0)?, parse_pair(2)?, parse_pair(4)?, 0xFF),
+            3 => (expand_nibble(0)?, expand_nibble(1)?, expand_nibble(2)?, OPAQUE),
+            6 => (parse_pair(0)?, parse_pair(2)?, parse_pair(4)?, OPAQUE),
             8 => (parse_pair(0)?, parse_pair(2)?, parse_pair(4)?, parse_pair(6)?),
             _ => return None,
         };
 
         let swatch_color = RgbaColor::new(red, green, blue, alpha);
-        let complementary_representation = format!("rgb({red}, {green}, {blue})");
+        let complementary_representation = if alpha == OPAQUE {
+            format!("rgb({red}, {green}, {blue})")
+        } else {
+            format!("rgba({red}, {green}, {blue}, {})", Self::write_opacity(alpha))
+        };
         Some(ParsedColorMatch {
             swatch_color,
             complementary_representation,
@@ -73,13 +79,34 @@ impl ColorPreviewAction {
         let red: u8 = components[0].parse().ok()?;
         let green: u8 = components[1].parse().ok()?;
         let blue: u8 = components[2].parse().ok()?;
+        let alpha = components.get(3).map_or(Some(OPAQUE), |opacity| Self::parse_opacity(opacity))?;
 
-        let swatch_color = RgbaColor::new(red, green, blue, 0xFF);
-        let complementary_representation = swatch_color.to_hex_code();
+        let swatch_color = RgbaColor::new(red, green, blue, alpha);
+        let mut complementary_representation = swatch_color.to_hex_code();
+        if alpha != OPAQUE {
+            complementary_representation.push_str(&format!("{alpha:02X}"));
+        }
         Some(ParsedColorMatch {
             swatch_color,
             complementary_representation,
         })
+    }
+
+    /// Reads `0.5` and `50%`.
+    fn parse_opacity(text: &str) -> Option<u8> {
+        let opacity: f32 = match text.strip_suffix('%') {
+            Some(percentage) => percentage.trim_end().parse::<f32>().ok()? / 100.0,
+            None => text.parse().ok()?,
+        };
+        (0.0..=1.0).contains(&opacity).then(|| (opacity * f32::from(OPAQUE)).round() as u8)
+    }
+
+    /// With as few decimals as `parse_opacity` needs to read the same value again.
+    fn write_opacity(alpha: u8) -> String {
+        let opacity = f32::from(alpha) / f32::from(OPAQUE);
+        let write = |scale: f32| ((opacity * scale).round() / scale).to_string();
+        let short = write(100.0);
+        if Self::parse_opacity(&short) == Some(alpha) { short } else { write(1000.0) }
     }
 }
 
@@ -149,5 +176,28 @@ mod tests {
         let rgb =
             ColorPreviewAction::parse_color_literal("rgb(43, 228, 234)").expect("valid rgb()");
         assert_eq!(rgb.complementary_representation, "#2BE4EA");
+    }
+
+    #[test]
+    fn transparency_is_kept_in_both_directions() {
+        for (color, converted) in [
+            ("rgba(1, 2, 3, 0.5)", "#01020380"),
+            ("rgba(1, 2, 3, 50%)", "#01020380"),
+            ("rgba(1, 2, 3, 1)", "#010203"),
+            ("#01020380", "rgba(1, 2, 3, 0.5)"),
+            ("#01020381", "rgba(1, 2, 3, 0.506)"),
+            ("#01020300", "rgba(1, 2, 3, 0)"),
+            ("#010203FF", "rgb(1, 2, 3)"),
+        ] {
+            let parsed = ColorPreviewAction::parse_color_literal(color).expect("a color");
+            assert_eq!(parsed.complementary_representation, converted, "{color}");
+        }
+        for alpha in 0..=OPAQUE {
+            let opacity = ColorPreviewAction::write_opacity(alpha);
+            assert_eq!(ColorPreviewAction::parse_opacity(&opacity), Some(alpha), "{opacity}");
+        }
+        for color in ["rgba(1, 2, 3, 2)", "rgba(1, 2, 3, x)", "rgba(1, 2, 3, NaN)"] {
+            assert_eq!(ColorPreviewAction::parse_color_literal(color), None, "{color}");
+        }
     }
 }

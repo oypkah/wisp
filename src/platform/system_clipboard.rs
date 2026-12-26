@@ -5,10 +5,10 @@ use std::ptr::copy_nonoverlapping;
 use std::thread;
 use std::time::Duration;
 
-use windows::Win32::Foundation::{GlobalFree, HANDLE, HGLOBAL, HWND};
+use windows::Win32::Foundation::{GlobalFree, HANDLE, HGLOBAL, HWND, LPARAM, WPARAM};
 use windows::Win32::System::DataExchange::{
     CloseClipboard, EmptyClipboard, EnumClipboardFormats, GetClipboardData,
-    GetClipboardFormatNameW, GetClipboardSequenceNumber, IsClipboardFormatAvailable, OpenClipboard,
+    GetClipboardFormatNameW, GetClipboardOwner, GetClipboardSequenceNumber, IsClipboardFormatAvailable, OpenClipboard,
     RegisterClipboardFormatW, SetClipboardData,
 };
 use windows::Win32::System::Memory::{
@@ -23,11 +23,13 @@ use windows::Win32::UI::Input::KeyboardAndMouse::{
     KEYEVENTF_EXTENDEDKEY, KEYEVENTF_KEYUP, SendInput, VIRTUAL_KEY, VK_CONTROL, VK_INSERT,
     VK_LWIN, VK_MENU, VK_RWIN, VK_SHIFT,
 };
+use windows::Win32::UI::WindowsAndMessaging::{SMTO_NORMAL, SendMessageTimeoutW, WM_NULL};
 use windows::core::Result;
 
 use crate::constants::layout_metrics::{
     CLIPBOARD_OPEN_MAX_ATTEMPTS, CLIPBOARD_OPEN_RETRY_INTERVAL_MS, CLIPBOARD_RESTORE_MAX_ATTEMPTS,
     INPUT_MODIFIER_SETTLE_DELAY_MS, MAXIMUM_CLIPBOARD_SNAPSHOT_BYTES,
+    MAXIMUM_COPY_COMPLETION_WAIT_MS,
 };
 use crate::constants::window_identifiers::{
     CHROMIUM_WINDOW_CLASS, LINE_COPIED_WITHOUT_SELECTION_FORMAT,
@@ -127,6 +129,25 @@ impl Drop for ScopedGlobalLock {
 
 pub fn current_clipboard_sequence_number() -> u32 {
     unsafe { GetClipboardSequenceNumber() }
+}
+
+/// Applications such as those with OLE copy in several steps and write their
+/// contents again if something else replaces them in between. They answer a
+/// message only after the last step.
+pub fn wait_for_copy_completion() {
+    if let Ok(owner) = unsafe { GetClipboardOwner() } {
+        unsafe {
+            SendMessageTimeoutW(
+                owner,
+                WM_NULL,
+                WPARAM(0),
+                LPARAM(0),
+                SMTO_NORMAL,
+                MAXIMUM_COPY_COMPLETION_WAIT_MS,
+                None,
+            );
+        }
+    }
 }
 
 /// Whether the application has copied a line although nothing is selected.
@@ -292,7 +313,7 @@ impl ClipboardSnapshot {
         (!would_lose_everything).then_some(Self { entries })
     }
 
-    pub fn restore(self) {
+    pub fn restore(&self) {
         let clipboard_guard =
             ScopedClipboardGuard::try_open_with_attempts(None, CLIPBOARD_RESTORE_MAX_ATTEMPTS);
         let Some(clipboard_guard) = clipboard_guard else {

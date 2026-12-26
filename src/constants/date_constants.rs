@@ -15,7 +15,9 @@ pub const IGNORED_DATE_WORDS: &[&str] = &[
 
 pub const MAXIMUM_TIME_LENGTH: usize = 32;
 pub const MINUTES_PER_HOUR: i64 = 60;
-pub const MINUTES_PER_DAY: i64 = 24 * MINUTES_PER_HOUR;
+pub const HOURS_PER_DAY: i64 = 24;
+pub const MINUTES_PER_DAY: i64 = HOURS_PER_DAY * MINUTES_PER_HOUR;
+pub const MONTHS_PER_YEAR: i64 = 12;
 
 /// Without `BST`, `CST`, and `IST`, which stand for several time zones.
 pub const FIXED_TIME_ZONES: &[(&str, i64)] = &[

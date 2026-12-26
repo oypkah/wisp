@@ -155,7 +155,8 @@ impl Drop for DeferredClipboardText {
     }
 }
 
-fn create_message_window() -> Result<HWND> {
+/// An invisible window, which only the thread that creates it can use.
+pub fn create_message_window() -> Result<HWND> {
     unsafe {
         let module_instance = GetModuleHandleW(None)?;
         let window_class = WNDCLASSEXW {

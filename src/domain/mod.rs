@@ -8,6 +8,7 @@ pub mod calendar_date;
 pub mod color_contrast;
 pub mod coordinates;
 pub mod currency;
+pub mod decimal_number;
 pub mod geometry;
 pub mod keyboard_selection;
 pub mod keyboard_shortcut;
