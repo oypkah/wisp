@@ -42,9 +42,11 @@ If the text cannot be edited, the result is copied instead. There are buttons fo
 
 ## Copy and paste with the mouse
 
+![Selecting a booking code copies it, and a click with the middle button pastes it into another line](assets/readme/copy.gif)
+
 Two settings bring the habits of a terminal to every application. Both are off until you turn them on, in the welcome window or in the settings.
 
-- **Copy when selecting.** Text you select with the mouse is on the clipboard at once. The bar opens as usual.
+- **Copy when selecting.** Text you select with the mouse is on the clipboard at once. The bar opens as usual, with a check mark on the copy button.
 - **Paste with the middle button.** Click a text field with the mouse wheel, and Wisp pastes there. Everywhere else, the middle button does what it always did, such as opening a link in a new tab. Terminals and File Explorer are left alone.
 
 ## Instant results
@@ -92,7 +94,7 @@ https://crm.example.com/customers?number={text}
 
 ## Make it yours
 
-<img src="assets/readme/settings.gif" width="640" alt="Changing the accent color, choosing a currency, adding a Wikipedia button and dragging it to another place, and opening the page about Wisp">
+<img src="assets/readme/settings.gif" width="640" alt="Turning on copying and pasting with the mouse, changing the accent color, and adding a Wikipedia button and dragging it to another place">
 
 Click the gear at the right end of the bar, or the Wisp icon next to the clock.
 

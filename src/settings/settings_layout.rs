@@ -24,7 +24,7 @@ use crate::settings::user_settings::{AccentPreference, ThemePreference, UserSett
 use crate::update::updater::UpdateState;
 
 pub const WINDOW_WIDTH_DIP: f32 = 820.0;
-pub const WINDOW_HEIGHT_DIP: f32 = 620.0;
+pub const WINDOW_HEIGHT_DIP: f32 = 630.0;
 /// The list of pages, which stays in place while the page scrolls.
 pub const SIDEBAR_WIDTH_DIP: f32 = 204.0;
 const SIDEBAR_PADDING_DIP: f32 = 12.0;
@@ -173,6 +173,7 @@ impl SettingsLayout {
         text: &'static UiText,
     ) -> Self {
         let mut builder = LayoutBuilder::new(text);
+        builder.add_application_heading();
         builder.add_page_links(page);
         builder.add_page_heading(page);
         match page {
@@ -305,12 +306,41 @@ impl LayoutBuilder {
         });
     }
 
+    /// Shows above the list of pages which version is running.
+    fn add_application_heading(&mut self) {
+        let row = LogicalRect::new(
+            SIDEBAR_PADDING_DIP,
+            PAGE_TITLE_Y_DIP,
+            SIDEBAR_WIDTH_DIP - 2.0 * SIDEBAR_PADDING_DIP,
+            SETTING_ROW_HEIGHT_DIP,
+        );
+        let version = insert_version(self.text.settings_version, env!("CARGO_PKG_VERSION"));
+        self.add_logo_with_label(row, APPLICATION_NAME, version);
+    }
+
+    fn add_logo_with_label(
+        &mut self,
+        row: LogicalRect,
+        label: &str,
+        hint: impl Into<Cow<'static, str>>,
+    ) {
+        let logo = LogicalRect::new(
+            row.x + ROW_PADDING_DIP,
+            row.y + (row.height - LOGO_SIZE_DIP) * 0.5,
+            LOGO_SIZE_DIP,
+            LOGO_SIZE_DIP,
+        );
+        self.add(logo, ElementVisual::Logo, None);
+        let label_row = LogicalRect::new(logo.right(), row.y, row.right() - logo.right(), row.height);
+        self.add_label_with_hint(label_row, None, label, hint);
+    }
+
     fn add_page_links(&mut self, selected: SettingsPage) {
         for (index, page) in SettingsPage::ALL.into_iter().enumerate() {
             let step = PAGE_LINK_HEIGHT_DIP + PAGE_LINK_GAP_DIP;
             let bounds = LogicalRect::new(
                 SIDEBAR_PADDING_DIP,
-                PAGE_TITLE_Y_DIP + step * index as f32,
+                PAGE_CONTENT_Y_DIP + step * index as f32,
                 SIDEBAR_WIDTH_DIP - 2.0 * SIDEBAR_PADDING_DIP,
                 PAGE_LINK_HEIGHT_DIP,
             );
@@ -382,16 +412,8 @@ impl LayoutBuilder {
     fn add_about_page(&mut self, update: UpdateState) {
         self.add_update_card(update);
         let row = self.next_setting_card();
-        let logo = LogicalRect::new(
-            row.x + ROW_PADDING_DIP,
-            row.y + (row.height - LOGO_SIZE_DIP) * 0.5,
-            LOGO_SIZE_DIP,
-            LOGO_SIZE_DIP,
-        );
-        self.add(logo, ElementVisual::Logo, None);
-        let name_row = LogicalRect::new(logo.right(), row.y, row.right() - logo.right(), row.height);
         let name = format!("{APPLICATION_NAME} {}", env!("CARGO_PKG_VERSION"));
-        self.add_label_with_hint(name_row, None, &name, self.text.about_description);
+        self.add_logo_with_label(row, &name, self.text.about_description);
 
         self.begin_card(AboutLink::ALL.len(), SETTING_ROW_HEIGHT_DIP);
         for link in AboutLink::ALL {
@@ -844,6 +866,16 @@ mod tests {
             bounds.y + bounds.height * 0.5,
         );
         layout.elements[layout.interactive_index_at(center)?].command
+    }
+
+    #[test]
+    fn only_growing_lists_are_longer_than_the_window() {
+        let settings = UserSettings::default();
+        for page in [SettingsPage::General, SettingsPage::Appearance, SettingsPage::About] {
+            let idle = ShortcutFieldState::Idle;
+            let layout = SettingsLayout::build(page, &settings, &[], NOTHING_NEW, idle, &ENGLISH);
+            assert!(layout.content_height_dip <= WINDOW_HEIGHT_DIP, "{page:?}");
+        }
     }
 
     #[test]

@@ -1,19 +1,20 @@
 //! Every string the user can see. Each language fills in the whole struct, so a
 //! missing translation does not compile.
 
+use std::fmt::Display;
+
 use windows::core::PCWSTR;
 
 use crate::domain::measurement::Unit;
-use crate::update::release::ReleaseVersion;
 
 /// Stands for the current shortcut in a translation.
 pub const SHORTCUT_PLACEHOLDER: &str = "{shortcut}";
-/// Stands for the number of a new version in a translation.
+/// Stands for the number of a version in a translation.
 pub const VERSION_PLACEHOLDER: &str = "{version}";
 /// Stands for a month and a day in a translation.
 pub const DATE_PLACEHOLDER: &str = "{date}";
 
-pub fn insert_version(translation: &str, version: ReleaseVersion) -> String {
+pub fn insert_version(translation: &str, version: impl Display) -> String {
     translation.replace(VERSION_PLACEHOLDER, &version.to_string())
 }
 
@@ -48,6 +49,8 @@ pub struct UiText {
     pub startup_failure_message: &'static str,
     pub tooltip_cut: &'static str,
     pub tooltip_copy: &'static str,
+    /// For a selection that Wisp has copied by itself.
+    pub tooltip_copied: &'static str,
     pub tooltip_paste: &'static str,
     pub tooltip_change_case: &'static str,
     pub tooltip_clean_whitespace: &'static str,
@@ -151,6 +154,8 @@ pub struct UiText {
     /// Names the shortcut that opens the bar.
     pub settings_selection_shortcut: &'static str,
     pub settings_hint_selection_shortcut: &'static str,
+    /// Stands below the name of Wisp in every page. Contains `VERSION_PLACEHOLDER`.
+    pub settings_version: &'static str,
     /// One sentence below the name of Wisp.
     pub about_description: &'static str,
     pub about_release_notes: &'static str,
@@ -251,10 +256,15 @@ mod tests {
     }
 
     #[test]
-    fn every_translation_names_the_new_version() {
+    fn every_translation_names_the_version() {
         for language in UiLanguage::ALL {
             let text = language.text();
-            for translation in [text.tray_menu_update, text.settings_update_available] {
+            for translation in [
+                text.tray_menu_update,
+                text.settings_update_available,
+                text.settings_version,
+                text.news_subtitle,
+            ] {
                 assert!(translation.contains(VERSION_PLACEHOLDER), "{language:?}: {translation}");
             }
         }

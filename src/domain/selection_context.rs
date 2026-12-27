@@ -19,6 +19,7 @@ pub struct SelectionContext {
     trimmed_text: String,
     anchor_screen_point: PhysicalPoint,
     editability: SelectionEditability,
+    is_copied: bool,
 }
 
 impl SelectionContext {
@@ -42,6 +43,7 @@ impl SelectionContext {
             trimmed_text,
             anchor_screen_point,
             editability: SelectionEditability::Unknown,
+            is_copied: false,
         })
     }
 
@@ -52,6 +54,16 @@ impl SelectionContext {
 
     pub fn editability(&self) -> SelectionEditability {
         self.editability
+    }
+
+    pub fn with_copied_state(mut self, is_copied: bool) -> Self {
+        self.is_copied = is_copied;
+        self
+    }
+
+    /// Whether the text was copied as soon as it was selected.
+    pub fn is_copied(&self) -> bool {
+        self.is_copied
     }
 
     pub fn can_be_edited(&self) -> bool {

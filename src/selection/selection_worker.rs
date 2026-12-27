@@ -267,11 +267,9 @@ fn extract_selection(
         .with_editability(editability);
     // Here instead of on the UI thread, which could come between a simulated copy
     // and the restored clipboard of the next selection.
-    if request.copies_text {
-        write_clipboard_unicode_text(context.raw_text());
-    }
+    let is_copied = request.copies_text && write_clipboard_unicode_text(context.raw_text());
     Some(ExtractedSelection {
-        context,
+        context: context.with_copied_state(is_copied),
         target_window_handle,
     })
 }

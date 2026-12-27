@@ -34,7 +34,7 @@ cargo test -- --ignored                          # uses the real clipboard and d
 
 ### Copying and pasting with the mouse
 
-- "Copy when selecting" writes the clipboard on `SelectionWorker`, because the UI thread could come between a simulated copy and the restored contents of the next selection.
+- "Copy when selecting" writes the clipboard on `SelectionWorker`, because the UI thread could come between a simulated copy and the restored contents of the next selection. `SelectionContext::is_copied` then turns the copy button into a check mark, which still copies when clicked.
 - For pasting with the middle button, the hook holds back a press where the mouse cursor points to text, since only UI Automation knows whether there is a text field. `MiddleButtonPress` keeps the press until `SelectionWorker` has decided, and otherwise passes it on together with its release.
 - `is_text_field_at` has to correct two answers: Firefox calls its whole window read-only the first time it is asked, and Visual Studio reports the frame around its editor instead of the editor.
 - Mouse events that Wisp sends carry `OWN_INPUT_MARKER`, so the hook does not take them for gestures.
