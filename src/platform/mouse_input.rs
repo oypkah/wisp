@@ -14,7 +14,7 @@ use crate::domain::geometry::PhysicalPoint;
 use crate::domain::paste_button::PasteButton;
 use crate::platform::display_environment::{query_cursor_position, query_virtual_screen_bounds};
 
-/// Lets the mouse hook recognize these events, which are no gestures of the user.
+/// Lets the hooks recognize events and keys from Wisp, which are not from the user.
 /// Spells "Wisp".
 pub const OWN_INPUT_MARKER: usize = 0x5769_7370;
 /// Windows divides the screen into this many steps in each direction.

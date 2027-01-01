@@ -2,6 +2,7 @@
 
 use windows::Win32::Foundation::HWND;
 
+use crate::constants::layout_metrics::SELECTION_TOUCH_TOLERANCE_PHYSICAL_PX;
 use crate::domain::geometry::{PhysicalPoint, PhysicalRect};
 use crate::domain::selection_context::SelectionEditability;
 use crate::platform::wake_signal::WakeSignal;
@@ -13,6 +14,15 @@ pub struct CapturedSelection {
     /// Where the text is on the screen; empty when it is scrolled out of view.
     /// `None` when the application does not tell.
     pub visible_areas: Option<Vec<PhysicalRect>>,
+}
+
+impl CapturedSelection {
+    pub fn is_touched_by(&self, gesture_points: [PhysicalPoint; 2]) -> bool {
+        self.visible_areas.iter().flatten().any(|area| {
+            let touch_area = area.expanded(SELECTION_TOUCH_TOLERANCE_PHYSICAL_PX);
+            gesture_points.iter().any(|point| touch_area.contains(*point))
+        })
+    }
 }
 
 /// How the user has selected the text.
@@ -31,6 +41,20 @@ pub enum SelectionGesture {
     SelectionKeys,
 }
 
+impl SelectionGesture {
+    /// Roughly where the text is, for applications that do not tell. Of a word selected
+    /// with a double-click, this is only the part around the mouse.
+    pub fn touched_area(self) -> Option<PhysicalRect> {
+        match self {
+            Self::Mouse { start_point, cursor_point, .. } => Some(
+                PhysicalRect::from_corners(start_point, cursor_point)
+                    .expanded(SELECTION_TOUCH_TOLERANCE_PHYSICAL_PX),
+            ),
+            Self::Shortcut | Self::SelectionKeys => None,
+        }
+    }
+}
+
 pub trait SelectionReader: Send {
     fn read_selection(
         &self,
@@ -41,6 +65,11 @@ pub trait SelectionReader: Send {
     /// Cleans up when an application answers only after its selection has been
     /// given up. Returns `true` if `interruption` was set before that was finished.
     fn wait_for_late_answer(&self, _interruption: WakeSignal) -> bool {
+        false
+    }
+
+    /// Whether an application may still change the clipboard.
+    fn is_waiting_for_late_answer(&self) -> bool {
         false
     }
 
@@ -77,6 +106,10 @@ impl SelectionReader for FallbackChainSelectionReader {
 
     fn wait_for_late_answer(&self, interruption: WakeSignal) -> bool {
         self.readers.iter().any(|reader| reader.wait_for_late_answer(interruption))
+    }
+
+    fn is_waiting_for_late_answer(&self) -> bool {
+        self.readers.iter().any(|reader| reader.is_waiting_for_late_answer())
     }
 
     fn stop_waiting_for_late_answer(&self) {

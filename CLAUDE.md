@@ -35,10 +35,12 @@ cargo test -- --ignored                          # uses the real clipboard and d
 ### Copying and pasting with the mouse
 
 - "Copy when selecting" writes the clipboard on `SelectionWorker`, because the UI thread could come between a simulated copy and the restored contents of the next selection. `SelectionContext::is_copied` then turns the copy button into a check mark, which still copies when clicked.
+- People also select text in a text field to replace it, often with what is on the clipboard. So text that is surely editable is not copied at once: `PendingCopySlot` keeps it until `PendingCopyWatcher` or the mouse hook reports what the user does next. Typing, deleting, and pasting leave the clipboard alone, everything else copies the text (`requires_copy`). A click on the text itself decides nothing, because it can begin a new selection: one that contains the same text replaces the earlier one (`is_corrected_by`), any other copies it first. The keyboard hook exists only until then.
 - The button that pastes is a choice: none (the default), the middle, or the right one. The hook holds back its press where the mouse cursor points to text or has not moved since the user was typing, because applications hide it then. It has to wait, since only UI Automation knows whether there is a text field. `PasteButtonPress` keeps the press until `SelectionWorker` has decided, and otherwise passes it on together with its release. With a key such as `Ctrl`, the button keeps its usual meaning, so the menu of the application stays reachable.
 - A press on the selected text replaces it. Wisp does not click then, because that would remove the selection (`is_selection_at`).
+- Firefox does not know the focused field until the focus moves, so the elements under the mouse are asked too, for the selection as well as for its editability. Until then it does not tell where the selection is either, so the gesture of the mouse has to do (`touched_area`).
 - `is_text_field_at` has to correct two answers: Firefox calls its whole window read-only the first time it is asked, and Visual Studio reports the frame around its editor instead of the editor.
-- Mouse events that Wisp sends carry `OWN_INPUT_MARKER`, so the hook does not take them for gestures.
+- Mouse events and keys that Wisp sends carry `OWN_INPUT_MARKER`, so the hooks do not take them for input of the user.
 - Before Wisp clicks into a text field, it waits until the click cannot count as the second one of a double-click, which would select a word that the pasted text replaces.
 
 ### Text selected with the keyboard

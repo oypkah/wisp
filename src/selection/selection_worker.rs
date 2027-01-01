@@ -18,7 +18,7 @@ use crate::constants::layout_metrics::{
     WINDOW_ACTIVATION_POLL_INTERVAL_MS,
 };
 use crate::constants::window_identifiers::WM_APP_SELECTION_READY;
-use crate::domain::geometry::PhysicalPoint;
+use crate::domain::geometry::{PhysicalPoint, PhysicalRect};
 use crate::domain::selection_context::{SelectionContext, SelectionEditability};
 use crate::platform::deferred_clipboard_text::DeferredClipboardText;
 use crate::platform::display_environment::{
@@ -33,6 +33,7 @@ use crate::platform::system_clipboard::{
     ClipboardSnapshot, EditingShortcut, send_editing_shortcut, write_clipboard_unicode_text,
 };
 use crate::platform::wake_signal::WakeSignal;
+use crate::selection::pending_copy::PendingCopySlot;
 use crate::selection::selection_reader::{CapturedSelection, SelectionGesture, SelectionReader};
 use crate::selection::stale_selection_filter::StaleSelectionFilter;
 use crate::selection::ui_automation_reader::UiAutomationSelectionReader;
@@ -64,12 +65,18 @@ enum WorkerRequest {
     },
     /// Decides about the press that `PasteButtonPress` holds back.
     PasteAtMouse,
+    DecidePendingCopy {
+        is_copy_wanted: bool,
+    },
 }
 
 pub struct ExtractedSelection {
     pub context: SelectionContext,
     /// The window that was active while the text was read; edits go only there.
     pub target_window_handle: isize,
+    /// Where the text is, if it is copied only when it is clear that the user does not
+    /// replace it.
+    pub pending_copy_areas: Option<Vec<PhysicalRect>>,
 }
 
 pub struct SelectionWorker {
@@ -122,6 +129,11 @@ impl SelectionWorker {
         self.send(WorkerRequest::PasteAtMouse);
     }
 
+    /// Does nothing if no copy is pending.
+    pub fn decide_pending_copy(&self, is_copy_wanted: bool) {
+        self.send(WorkerRequest::DecidePendingCopy { is_copy_wanted });
+    }
+
     /// Whether Wisp must not end now, because the worker may have changed the
     /// clipboard for a moment.
     pub fn is_busy(&self) -> bool {
@@ -152,6 +164,7 @@ fn run_worker(
     }
 
     let mut stale_selection_filter = StaleSelectionFilter::default();
+    let mut pending_copy = PendingCopySlot::default();
     let mut pending: VecDeque<WorkerRequest> = VecDeque::new();
     while let Some(first_request) =
         wait_for_request(selection_reader, request_receiver, request_signal, is_busy)
@@ -165,11 +178,14 @@ fn run_worker(
                 WorkerRequest::Extract(request) => {
                     let mut has_newer_request = || {
                         pending.extend(request_receiver.try_iter());
-                        !pending.is_empty()
+                        pending
+                            .iter()
+                            .any(|request| !matches!(request, WorkerRequest::DecidePendingCopy { .. }))
                     };
                     let selection = extract_selection(
                         selection_reader,
                         &mut stale_selection_filter,
+                        &mut pending_copy,
                         &request,
                         &mut has_newer_request,
                     );
@@ -191,13 +207,18 @@ fn run_worker(
                     edit,
                     target_window_handle,
                 } => {
+                    pending_copy.forget();
                     selection_reader.stop_waiting_for_late_answer();
                     apply_edit(edit, target_window_handle);
                 }
                 WorkerRequest::PasteAtMouse => {
                     selection_reader.stop_waiting_for_late_answer();
-                    paste_at_mouse();
+                    paste_at_mouse(&mut pending_copy);
                 }
+                WorkerRequest::DecidePendingCopy { is_copy_wanted: true } => {
+                    carry_out_pending_copy(selection_reader, &mut pending_copy);
+                }
+                WorkerRequest::DecidePendingCopy { is_copy_wanted: false } => pending_copy.forget(),
             }
         }
     }
@@ -242,12 +263,69 @@ fn discard_superseded_extractions(pending: &mut VecDeque<WorkerRequest>) {
     });
 }
 
+/// A late answer could still replace the text with the contents from before.
+fn carry_out_pending_copy(selection_reader: &dyn SelectionReader, pending_copy: &mut PendingCopySlot) {
+    if let Some(text) = pending_copy.carry_out() {
+        selection_reader.protect_copied_text(&text);
+    }
+}
+
+/// An earlier selection is copied if there is no new one and none to come.
 fn extract_selection(
+    selection_reader: &dyn SelectionReader,
+    stale_selection_filter: &mut StaleSelectionFilter,
+    pending_copy: &mut PendingCopySlot,
+    request: &ExtractionRequest,
+    has_newer_request: &mut dyn FnMut() -> bool,
+) -> Option<ExtractedSelection> {
+    let is_earlier_copy_wanted = pending_copy.is_current();
+    let selection =
+        read_selection(selection_reader, stale_selection_filter, request, has_newer_request);
+    if is_earlier_copy_wanted {
+        pending_copy.renew();
+    }
+    let Some((context, visible_areas, target_window_handle)) = selection else {
+        if !has_newer_request() {
+            carry_out_pending_copy(selection_reader, pending_copy);
+        }
+        return None;
+    };
+    let assumed_area = request.gesture.touched_area().filter(|_| visible_areas.is_none());
+    let text_areas = visible_areas.unwrap_or_else(|| assumed_area.into_iter().collect());
+    let is_copy_pending = request.copies_text
+        && context.editability() == SelectionEditability::Editable
+        && !selection_reader.is_waiting_for_late_answer();
+    // Here instead of on the UI thread, which could come between a simulated copy
+    // and the restored clipboard of the next selection.
+    let is_copied = if is_copy_pending {
+        if !pending_copy.is_corrected_by(context.raw_text()) {
+            carry_out_pending_copy(selection_reader, pending_copy);
+        }
+        pending_copy.begin(context.raw_text(), assumed_area);
+        true
+    } else if request.copies_text {
+        pending_copy.forget();
+        write_clipboard_unicode_text(context.raw_text())
+    } else {
+        false
+    };
+    if is_copied && !is_copy_pending {
+        selection_reader.protect_copied_text(context.raw_text());
+    }
+    Some(ExtractedSelection {
+        context: context.with_copied_state(is_copied),
+        target_window_handle,
+        pending_copy_areas: is_copy_pending.then_some(text_areas),
+    })
+}
+
+/// Returns where the text is, if the application tells, and the window that was active as well.
+fn read_selection(
     selection_reader: &dyn SelectionReader,
     stale_selection_filter: &mut StaleSelectionFilter,
     request: &ExtractionRequest,
     has_newer_request: &mut dyn FnMut() -> bool,
-) -> Option<ExtractedSelection> {
+) -> Option<(SelectionContext, Option<Vec<PhysicalRect>>, isize)> {
     let source_window = HWND(request.source_window_handle as *mut _);
     let target_window_handle = foreground_window_handle();
     let (captured, anchor_point) = match request.gesture {
@@ -288,18 +366,8 @@ fn extract_selection(
     } else {
         SelectionEditability::ReadOnly
     };
-    let context = SelectionContext::try_new(captured.text, anchor_point)?
-        .with_editability(editability);
-    // Here instead of on the UI thread, which could come between a simulated copy
-    // and the restored clipboard of the next selection.
-    let is_copied = request.copies_text && write_clipboard_unicode_text(context.raw_text());
-    if is_copied {
-        selection_reader.protect_copied_text(context.raw_text());
-    }
-    Some(ExtractedSelection {
-        context: context.with_copied_state(is_copied),
-        target_window_handle,
-    })
+    let context = SelectionContext::try_new(captured.text, anchor_point)?;
+    Some((context.with_editability(editability), captured.visible_areas, target_window_handle))
 }
 
 /// Asks again after a moment if there is no selection or only the previous one, and
@@ -337,19 +405,24 @@ fn read_until_new(
 /// Replaces the selected text if the mouse points to it. Otherwise moves the text
 /// cursor to the mouse and pastes there. Everywhere except in text fields, the
 /// application gets the press after all.
-fn paste_at_mouse() {
+fn paste_at_mouse(pending_copy: &mut PendingCopySlot) {
     let Some(point) = PasteButtonPress::undecided_point() else {
         return;
     };
     let window = window_at(point);
     if !accepts_editing_shortcuts(window) || !UiAutomationSelectionReader::is_text_field_at(point) {
+        pending_copy.carry_out();
         PasteButtonPress::pass_on();
         return;
     }
     PasteButtonPress::keep();
     let is_selection_replaced = foreground_window_handle() == window.0 as isize
-        && UiAutomationSelectionReader::is_selection_at(point);
-    if !is_selection_replaced {
+        && (UiAutomationSelectionReader::is_selection_at(point)
+            || pending_copy.is_assumed_at(point));
+    if is_selection_replaced {
+        pending_copy.forget();
+    } else {
+        pending_copy.carry_out();
         // A click would also remove the selection.
         wait_until_click_stands_alone(point);
         if !click_at(point) || !wait_until_active(window) {

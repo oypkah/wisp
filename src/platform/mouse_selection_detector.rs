@@ -24,7 +24,9 @@ use crate::constants::layout_metrics::{
     MAXIMUM_CLICK_HOLD_FOR_DOUBLE_CLICK_MS, MINIMUM_DRAG_DISTANCE_PHYSICAL_PX,
 };
 use crate::constants::window_identifiers::{
-    WM_APP_DISMISS_OVERLAY, WM_APP_PASTE_BUTTON_PRESSED, WM_APP_SELECTION_GESTURE,
+    WM_APP_DISMISS_OVERLAY, WM_APP_PASTE_BUTTON_PRESSED, WM_APP_PENDING_COPY_CLICK,
+    WM_APP_PENDING_COPY_DECIDED,
+    WM_APP_SELECTION_GESTURE,
 };
 use crate::domain::geometry::{PhysicalPoint, PhysicalRect};
 use crate::domain::paste_button::PasteButton;
@@ -33,6 +35,7 @@ use crate::platform::keyboard_state::is_key_held;
 use crate::platform::low_level_hook::LowLevelHook;
 use crate::platform::mouse_input::OWN_INPUT_MARKER;
 use crate::platform::paste_button_press::PasteButtonPress;
+use crate::platform::pending_copy_watcher::PendingCopyWatcher;
 
 static TARGET_OVERLAY_HWND: AtomicIsize = AtomicIsize::new(0);
 static IS_DETECTION_PAUSED: AtomicBool = AtomicBool::new(false);
@@ -179,11 +182,15 @@ fn paste_button_of(message_id: u32) -> Option<PasteButton> {
 }
 
 fn post_to_overlay(message_id: u32) {
+    post_to_overlay_with(message_id, WPARAM(0));
+}
+
+fn post_to_overlay_with(message_id: u32, wparam: WPARAM) {
     let raw_hwnd = TARGET_OVERLAY_HWND.load(Ordering::Acquire);
     if raw_hwnd != 0 {
         let overlay_hwnd = HWND(raw_hwnd as *mut _);
         unsafe {
-            let _ = PostMessageW(Some(overlay_hwnd), message_id, WPARAM(0), LPARAM(0));
+            let _ = PostMessageW(Some(overlay_hwnd), message_id, wparam, LPARAM(0));
         }
     }
 }
@@ -236,6 +243,11 @@ unsafe extern "system" fn low_level_mouse_procedure(
                 // Comes first, because Wisp can restart when the bar has closed.
                 if is_held_back {
                     post_to_overlay(WM_APP_PASTE_BUTTON_PRESSED);
+                } else if !is_inside_overlay && paste_button_of(message_id).is_some()
+                    && PendingCopyWatcher::is_copy_pending()
+                {
+                    // A menu opens. The worker decides about a press that may paste.
+                    post_to_overlay_with(WM_APP_PENDING_COPY_DECIDED, WPARAM(1));
                 }
                 if !is_inside_overlay && IS_OVERLAY_VISIBLE.load(Ordering::Acquire) {
                     post_to_overlay(WM_APP_DISMISS_OVERLAY);
@@ -314,6 +326,11 @@ unsafe extern "system" fn low_level_mouse_procedure(
         }
         if message_id == WM_LBUTTONUP && !is_selection_gesture {
             LATEST_CLICK_TIMESTAMP_MS.store(unsafe { GetTickCount64() }, Ordering::Release);
+            if PendingCopyWatcher::is_copy_pending()
+                && !is_point_inside_visible_overlay(cursor_point)
+            {
+                post_to_overlay(WM_APP_PENDING_COPY_CLICK);
+            }
         }
     }
 

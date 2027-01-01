@@ -22,6 +22,7 @@ use crate::constants::update_constants::RELEASE_PAGE_URL;
 use crate::constants::window_identifiers::{
     WM_APP_BEHAVIOR_CHANGED, WM_APP_DISMISS_OVERLAY, WM_APP_EXCHANGE_RATES_READY, WM_APP_KEYBOARD_SELECTION,
     WM_APP_LANGUAGE_CHANGED, WM_APP_OPEN_SETTINGS, WM_APP_OWN_WINDOW_CLOSED, WM_APP_PASTE_BUTTON_PRESSED,
+    WM_APP_PENDING_COPY_CLICK, WM_APP_PENDING_COPY_DECIDED,
     WM_APP_PRACTICE_SUCCEEDED, WM_APP_SCREEN_TEXT_PRACTICE_SUCCEEDED, WM_APP_SCREEN_TEXT_READY,
     WM_APP_SELECTION_GESTURE, WM_APP_SELECTION_READY, WM_APP_TRAY_ICON_EVENT,
     WM_APP_UPDATE_PROGRESS, WM_APP_UPDATE_STATE_CHANGED,
@@ -48,6 +49,7 @@ use crate::platform::mouse_selection_detector::MouseSelectionDetector;
 use crate::platform::overlay_dismissal_watcher::OverlayDismissalWatcher;
 use crate::platform::overlay_window::{OverlayWindow, WindowMessageHandler};
 use crate::platform::paste_button_press::PasteButtonPress;
+use crate::platform::pending_copy_watcher::PendingCopyWatcher;
 use crate::platform::shell_launcher::{
     is_application_installed_for, open_file_explorer, open_url,
 };
@@ -125,6 +127,8 @@ pub struct ApplicationController {
     settings_window_handle: Option<HWND>,
     welcome_window_handle: Option<HWND>,
     active_session: Option<ActiveOverlaySession>,
+    /// Only exists while text selected in a text field has not been copied yet.
+    pending_copy_watcher: Option<PendingCopyWatcher>,
     is_paused: bool,
 }
 
@@ -171,6 +175,7 @@ impl ApplicationController {
             settings_window_handle: None,
             welcome_window_handle,
             active_session: None,
+            pending_copy_watcher: None,
             is_paused: false,
         };
         controller.apply_behavior_settings();
@@ -263,6 +268,7 @@ impl ApplicationController {
         let is_in_use = self.active_session.is_some()
             || is_window_open
             || self.is_paused
+            || self.pending_copy_watcher.is_some()
             || self.selection_worker.is_busy();
         if self.is_restart_pending && !is_in_use {
             let version = self.updater.newer_version();
@@ -271,7 +277,23 @@ impl ApplicationController {
         }
     }
 
-    fn on_paste_button_pressed(&self) {
+    fn decide_pending_copy(&mut self, is_copy_wanted: bool) {
+        self.pending_copy_watcher = None;
+        self.selection_worker.decide_pending_copy(is_copy_wanted);
+    }
+
+    fn on_click_while_copy_pending(&mut self) {
+        let click_point = MouseSelectionDetector::latest_press().point;
+        let is_on_text = self
+            .pending_copy_watcher
+            .as_ref()
+            .is_some_and(|watcher| watcher.is_on_text(click_point));
+        if !is_on_text {
+            self.decide_pending_copy(true);
+        }
+    }
+
+    fn on_paste_button_pressed(&mut self) {
         let Some(point) = PasteButtonPress::undecided_point() else {
             return;
         };
@@ -280,8 +302,10 @@ impl ApplicationController {
             || self.is_application_excluded(window)
             || is_fullscreen_application_active(self.overlay_window_handle)
         {
+            self.decide_pending_copy(true);
             PasteButtonPress::pass_on();
         } else {
+            self.pending_copy_watcher = None;
             self.selection_worker.request_paste_at_mouse();
         }
     }
@@ -320,14 +344,16 @@ impl ApplicationController {
         resolve_theme_colors(settings.theme, settings.accent)
     }
 
-    fn on_selection_gesture_detected(&self) {
+    fn on_selection_gesture_detected(&mut self) {
         if self.is_paused || is_fullscreen_application_active(self.overlay_window_handle) {
+            self.decide_pending_copy(true);
             return;
         }
 
         let snapshot = MouseSelectionDetector::read_latest_gesture_snapshot();
         let source_window = HWND(snapshot.source_window_handle as *mut _);
         if self.is_window_excluded(source_window, snapshot.cursor_point) {
+            self.decide_pending_copy(true);
             return;
         }
         self.selection_worker.request_extraction(ExtractionRequest {
@@ -386,9 +412,16 @@ impl ApplicationController {
     }
 
     fn on_selection_extraction_ready(&mut self) {
-        let Some(selection) = self.selection_worker.take_latest_result() else {
+        let Some(mut selection) = self.selection_worker.take_latest_result() else {
             return;
         };
+        self.pending_copy_watcher = selection.pending_copy_areas.take().map(|text_areas| {
+            PendingCopyWatcher::start(
+                self.overlay_window_handle,
+                selection.target_window_handle,
+                text_areas,
+            )
+        });
         if self.is_paused || is_fullscreen_application_active(self.overlay_window_handle) {
             return;
         }
@@ -428,6 +461,7 @@ impl ApplicationController {
                 let is_bar_open = self.open_bar_for(ExtractedSelection {
                     context: context.with_editability(SelectionEditability::ReadOnly),
                     target_window_handle: NO_TARGET_WINDOW,
+                    pending_copy_areas: None,
                 });
                 if is_bar_open && let Some(welcome_window) = self.welcome_window_handle {
                     notify_window(welcome_window, WM_APP_SCREEN_TEXT_PRACTICE_SUCCEEDED);
@@ -643,6 +677,13 @@ impl ApplicationController {
                 &selection.context,
                 &self.action_environment(),
             );
+            let is_edit = matches!(
+                effect,
+                ActionEffect::CutSelection
+                    | ActionEffect::PasteClipboard
+                    | ActionEffect::ReplaceSelection(_)
+            );
+            self.decide_pending_copy(!is_edit);
             self.apply_effect(effect, &selection);
         }
     }
@@ -854,6 +895,8 @@ impl WindowMessageHandler for ApplicationController {
                 self.notify_settings_window_of_update();
             }
             WM_APP_PASTE_BUTTON_PRESSED => self.on_paste_button_pressed(),
+            WM_APP_PENDING_COPY_CLICK => self.on_click_while_copy_pending(),
+            WM_APP_PENDING_COPY_DECIDED => self.decide_pending_copy(wparam.0 != 0),
             WM_APP_UPDATE_PROGRESS => {
                 self.process_update_steps();
                 self.restart_if_unnoticed();

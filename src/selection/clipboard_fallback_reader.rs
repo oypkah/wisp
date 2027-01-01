@@ -125,7 +125,7 @@ impl SelectionReader for ClipboardFallbackReader {
 
         captured_text.map(|text| CapturedSelection {
             text,
-            editability: UiAutomationSelectionReader::query_focused_editability(),
+            editability: UiAutomationSelectionReader::query_selection_editability(gesture),
             visible_areas: None,
         })
     }
@@ -135,6 +135,10 @@ impl SelectionReader for ClipboardFallbackReader {
         let is_interrupted = late_copy.is_some();
         self.late_copy.replace(late_copy);
         is_interrupted
+    }
+
+    fn is_waiting_for_late_answer(&self) -> bool {
+        self.late_copy.borrow().is_some()
     }
 
     fn stop_waiting_for_late_answer(&self) {

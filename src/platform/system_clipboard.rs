@@ -34,6 +34,7 @@ use crate::constants::layout_metrics::{
 use crate::constants::window_identifiers::{
     CHROMIUM_WINDOW_CLASS, LINE_COPIED_WITHOUT_SELECTION_FORMAT,
 };
+use crate::platform::mouse_input::OWN_INPUT_MARKER;
 
 const VIRTUAL_KEY_C: VIRTUAL_KEY = VIRTUAL_KEY(0x43);
 const VIRTUAL_KEY_V: VIRTUAL_KEY = VIRTUAL_KEY(0x56);
@@ -184,9 +185,20 @@ pub fn read_clipboard_unicode_text() -> Option<String> {
 }
 
 pub fn write_clipboard_unicode_text(text: &str) -> bool {
-    let Some(clipboard_guard) = ScopedClipboardGuard::try_open() else {
-        return false;
-    };
+    ScopedClipboardGuard::try_open()
+        .is_some_and(|clipboard_guard| replace_open_clipboard_text(&clipboard_guard, text))
+}
+
+/// Keeps contents that are newer than `sequence_number`. Nothing can change them
+/// between the check and the change, because the clipboard is open.
+pub fn write_clipboard_unicode_text_unless_changed(text: &str, sequence_number: u32) -> bool {
+    ScopedClipboardGuard::try_open().is_some_and(|clipboard_guard| {
+        current_clipboard_sequence_number() == sequence_number
+            && replace_open_clipboard_text(&clipboard_guard, text)
+    })
+}
+
+fn replace_open_clipboard_text(clipboard_guard: &ScopedClipboardGuard, text: &str) -> bool {
     clipboard_guard.empty().is_ok()
         && place_bytes_on_open_clipboard(
             u32::from(CF_UNICODETEXT.0),
@@ -418,7 +430,7 @@ pub fn send_editing_shortcut(shortcut: EditingShortcut) -> bool {
                         base_flags
                     },
                     time: 0,
-                    dwExtraInfo: 0,
+                    dwExtraInfo: OWN_INPUT_MARKER,
                 },
             },
         }

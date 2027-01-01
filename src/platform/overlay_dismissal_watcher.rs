@@ -7,14 +7,14 @@
 use std::sync::atomic::{AtomicIsize, Ordering};
 
 use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, WPARAM};
-use windows::Win32::UI::Accessibility::{HWINEVENTHOOK, SetWinEventHook, UnhookWinEvent};
+use windows::Win32::UI::Accessibility::HWINEVENTHOOK;
 use windows::Win32::UI::WindowsAndMessaging::{
-    CallNextHookEx, EVENT_SYSTEM_FOREGROUND, HHOOK, KBDLLHOOKSTRUCT, PostMessageW,
-    SetWindowsHookExW, UnhookWindowsHookEx, WH_KEYBOARD_LL, WINEVENT_OUTOFCONTEXT, WM_KEYDOWN,
-    WM_SYSKEYDOWN,
+    CallNextHookEx, HHOOK, KBDLLHOOKSTRUCT, PostMessageW, SetWindowsHookExW, UnhookWindowsHookEx,
+    WH_KEYBOARD_LL, WM_KEYDOWN, WM_SYSKEYDOWN,
 };
 
 use crate::constants::window_identifiers::WM_APP_DISMISS_OVERLAY;
+use crate::platform::foreground_hook::ForegroundHook;
 use crate::platform::global_shortcuts::is_taken_key;
 use crate::platform::keyboard_state::{is_key_held, is_modifier_key};
 
@@ -22,7 +22,7 @@ static WATCHED_OVERLAY_HWND: AtomicIsize = AtomicIsize::new(0);
 
 pub struct OverlayDismissalWatcher {
     keyboard_hook: Option<HHOOK>,
-    foreground_hook: HWINEVENTHOOK,
+    _foreground_hook: ForegroundHook,
 }
 
 impl OverlayDismissalWatcher {
@@ -39,15 +39,7 @@ impl OverlayDismissalWatcher {
                     0,
                 )
                 .ok(),
-                foreground_hook: SetWinEventHook(
-                    EVENT_SYSTEM_FOREGROUND,
-                    EVENT_SYSTEM_FOREGROUND,
-                    None,
-                    Some(dismiss_on_foreground_change),
-                    0,
-                    0,
-                    WINEVENT_OUTOFCONTEXT,
-                ),
+                _foreground_hook: ForegroundHook::install(Some(dismiss_on_foreground_change)),
             }
         }
     }
@@ -55,11 +47,10 @@ impl OverlayDismissalWatcher {
 
 impl Drop for OverlayDismissalWatcher {
     fn drop(&mut self) {
-        unsafe {
-            if let Some(keyboard_hook) = self.keyboard_hook {
+        if let Some(keyboard_hook) = self.keyboard_hook {
+            unsafe {
                 let _ = UnhookWindowsHookEx(keyboard_hook);
             }
-            let _ = UnhookWinEvent(self.foreground_hook);
         }
     }
 }

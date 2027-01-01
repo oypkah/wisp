@@ -29,13 +29,25 @@ impl UiAutomationSelectionReader {
     }
 
     /// Asks whether the control with keyboard focus accepts typing.
-    pub fn query_focused_editability() -> SelectionEditability {
+    fn query_focused_editability() -> SelectionEditability {
         unsafe {
             CoCreateInstance::<_, IUIAutomation>(&CUIAutomation, None, CLSCTX_INPROC_SERVER)
                 .and_then(|automation| automation.GetFocusedElement())
                 .map_or(SelectionEditability::Unknown, |element| {
                     Self::query_value_editability(&element)
                 })
+        }
+    }
+
+    /// Asks whether the text selected with `gesture` can be replaced by typing. Firefox
+    /// does not know the focused field until the focus moves, so the one under the mouse
+    /// is asked as well.
+    pub fn query_selection_editability(gesture: SelectionGesture) -> SelectionEditability {
+        match gesture {
+            SelectionGesture::Mouse { start_point, .. } if Self::is_text_field_at(start_point) => {
+                SelectionEditability::Editable
+            }
+            _ => Self::query_focused_editability(),
         }
     }
 
@@ -56,30 +68,49 @@ impl UiAutomationSelectionReader {
         let automation = unsafe {
             CoCreateInstance::<_, IUIAutomation>(&CUIAutomation, None, CLSCTX_INPROC_SERVER)
         };
-        automation
-            .ok()
-            .and_then(|automation| Self::read_focused_selection(&automation)?.visible_areas)
-            .is_some_and(|areas| areas.iter().any(|area| area.contains(point)))
+        automation.is_ok_and(|automation| {
+            let contains_point = |selection: CapturedSelection| {
+                selection.visible_areas.iter().flatten().any(|area| area.contains(point))
+            };
+            Self::read_focused_selection(&automation).is_some_and(contains_point)
+                || Self::elements_around(&automation, Self::element_at(&automation, point))
+                    .filter_map(|element| Self::extract_from_element(&automation, &element))
+                    .any(contains_point)
+        })
     }
 
-    /// The element at the point can be a part of the text field, such as a paragraph,
-    /// so those around it are asked as well until one of them knows. In Visual Studio
-    /// it is the frame of the editor, so in the end those inside it are asked too.
+    fn element_at(
+        automation: &IUIAutomation,
+        point: PhysicalPoint,
+    ) -> Option<IUIAutomationElement> {
+        unsafe { automation.ElementFromPoint(POINT { x: point.x, y: point.y }) }.ok()
+    }
+
+    /// Starts with the element itself. The one at a point can be a part of the text
+    /// field, such as a paragraph.
+    fn elements_around(
+        automation: &IUIAutomation,
+        element: Option<IUIAutomationElement>,
+    ) -> impl Iterator<Item = IUIAutomationElement> {
+        let walker = unsafe { automation.ControlViewWalker() }.ok();
+        std::iter::successors(element, move |element| unsafe {
+            walker.as_ref()?.GetParentElement(element).ok()
+        })
+        .take(TEXT_FIELD_SEARCH_DEPTH)
+    }
+
+    /// Asks the elements around the point until one of them knows. In Visual Studio the
+    /// point belongs to the frame of the editor, so in the end those inside it are asked.
     fn query_editability_at(
         automation: &IUIAutomation,
         point: PhysicalPoint,
     ) -> SelectionEditability {
         let screen_point = POINT { x: point.x, y: point.y };
-        let element = unsafe { automation.ElementFromPoint(screen_point) }.ok();
-        let walker = unsafe { automation.ControlViewWalker() }.ok();
-        let surrounding_elements = std::iter::successors(element.clone(), |element| unsafe {
-            walker.as_ref()?.GetParentElement(element).ok()
-        });
+        let element = Self::element_at(automation, point);
         let enclosed_text = std::iter::once_with(|| {
             Self::find_text_inside(automation, element.as_ref()?, point)
         });
-        surrounding_elements
-            .take(TEXT_FIELD_SEARCH_DEPTH)
+        Self::elements_around(automation, element.clone())
             .chain(enclosed_text.flatten())
             .map(|element| {
                 let text_range = unsafe {
@@ -272,17 +303,17 @@ impl SelectionReader for UiAutomationSelectionReader {
             }
 
             // Keys only select text where the keyboard focus is.
-            let SelectionGesture::Mouse { cursor_point, .. } = gesture else {
+            let SelectionGesture::Mouse { start_point, cursor_point, .. } = gesture else {
                 return None;
             };
-            let screen_point = POINT {
-                x: cursor_point.x,
-                y: cursor_point.y,
-            };
-            automation
-                .ElementFromPoint(screen_point)
-                .ok()
+            Self::element_at(&automation, cursor_point)
                 .and_then(|hovered_element| Self::extract_from_element(&automation, &hovered_element))
+                .or_else(|| {
+                    // Farther away, another selection could be found.
+                    Self::elements_around(&automation, Self::element_at(&automation, start_point))
+                        .filter_map(|element| Self::extract_from_element(&automation, &element))
+                        .find(|selection| selection.is_touched_by([start_point, cursor_point]))
+                })
         }
     }
 }

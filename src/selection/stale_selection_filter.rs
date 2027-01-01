@@ -1,7 +1,6 @@
 //! Recognizes gestures that select nothing while older text is still selected,
 //! such as moving the window or dragging its scroll bar.
 
-use crate::constants::layout_metrics::SELECTION_TOUCH_TOLERANCE_PHYSICAL_PX;
 use crate::domain::geometry::PhysicalPoint;
 use crate::selection::selection_reader::CapturedSelection;
 
@@ -24,17 +23,13 @@ impl StaleSelectionFilter {
         captured: &CapturedSelection,
         gesture_points: [PhysicalPoint; 2],
     ) -> bool {
-        let Some(visible_areas) = &captured.visible_areas else {
+        if captured.visible_areas.is_none() {
             return false;
-        };
-        let is_touched = visible_areas.iter().any(|area| {
-            let touch_area = area.expanded(SELECTION_TOUCH_TOLERANCE_PHYSICAL_PX);
-            gesture_points.iter().any(|point| touch_area.contains(*point))
-        });
+        }
         let is_known = self.last_selection.as_ref().is_some_and(|known| {
             known.window_handle == window_handle && known.text == captured.text
         });
-        if is_known && !is_touched {
+        if is_known && !captured.is_touched_by(gesture_points) {
             return true;
         }
 

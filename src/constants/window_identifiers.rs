@@ -56,6 +56,11 @@ pub const WM_APP_BEHAVIOR_CHANGED: u32 = WM_APP + 14;
 pub const WM_APP_PASTE_BUTTON_PRESSED: u32 = WM_APP + 15;
 /// Posted when the settings or the welcome window has been closed.
 pub const WM_APP_OWN_WINDOW_CLOSED: u32 = WM_APP + 16;
+/// Posted by the hooks when it is clear what happens to text selected in a text field.
+/// `WPARAM` is zero if the text has been replaced and must not be copied.
+pub const WM_APP_PENDING_COPY_DECIDED: u32 = WM_APP + 17;
+/// Posted by the mouse hook after a click while such text has not been copied yet.
+pub const WM_APP_PENDING_COPY_CLICK: u32 = WM_APP + 18;
 
 pub const TRAY_ICON_IDENTIFIER: u32 = 1;
 pub const SCREEN_TEXT_SHORTCUT_IDENTIFIER: i32 = 1;

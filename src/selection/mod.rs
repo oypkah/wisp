@@ -2,6 +2,7 @@
 //! Responsibility patterns.
 
 pub mod clipboard_fallback_reader;
+pub mod pending_copy;
 pub mod selection_reader;
 pub mod selection_worker;
 pub mod stale_selection_filter;
