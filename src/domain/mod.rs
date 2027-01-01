@@ -13,6 +13,7 @@ pub mod geometry;
 pub mod keyboard_selection;
 pub mod keyboard_shortcut;
 pub mod measurement;
+pub mod paste_button;
 pub mod regional_format;
 pub mod selection_context;
 pub mod update_mode;

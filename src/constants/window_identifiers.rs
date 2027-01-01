@@ -52,8 +52,8 @@ pub const WM_APP_KEYBOARD_SELECTION: u32 = WM_APP + 13;
 /// Posted by the settings or the welcome window when Wisp should react to the
 /// keyboard, the mouse, or updates in another way.
 pub const WM_APP_BEHAVIOR_CHANGED: u32 = WM_APP + 14;
-/// Posted by the mouse hook when it has held back a press of the middle button.
-pub const WM_APP_MIDDLE_BUTTON_PRESSED: u32 = WM_APP + 15;
+/// Posted by the mouse hook when it has held back a press that may paste.
+pub const WM_APP_PASTE_BUTTON_PRESSED: u32 = WM_APP + 15;
 /// Posted when the settings or the welcome window has been closed.
 pub const WM_APP_OWN_WINDOW_CLOSED: u32 = WM_APP + 16;
 

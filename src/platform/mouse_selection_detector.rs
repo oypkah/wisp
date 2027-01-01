@@ -15,7 +15,8 @@ use windows::Win32::System::SystemInformation::GetTickCount64;
 use windows::Win32::UI::Input::KeyboardAndMouse::{GetDoubleClickTime, VK_SHIFT};
 use windows::Win32::UI::WindowsAndMessaging::{
     CallNextHookEx, MSLLHOOKSTRUCT, PostMessageW, WH_MOUSE_LL, WM_LBUTTONDOWN, WM_LBUTTONUP,
-    WM_MBUTTONDOWN, WM_MBUTTONUP, WM_MOUSEHWHEEL, WM_MOUSEWHEEL, WM_RBUTTONDOWN, WindowFromPoint,
+    WM_MBUTTONDOWN, WM_MBUTTONUP, WM_MOUSEHWHEEL, WM_MOUSEWHEEL, WM_RBUTTONDOWN, WM_RBUTTONUP,
+    WindowFromPoint,
 };
 use windows::core::Result;
 
@@ -23,14 +24,15 @@ use crate::constants::layout_metrics::{
     MAXIMUM_CLICK_HOLD_FOR_DOUBLE_CLICK_MS, MINIMUM_DRAG_DISTANCE_PHYSICAL_PX,
 };
 use crate::constants::window_identifiers::{
-    WM_APP_DISMISS_OVERLAY, WM_APP_MIDDLE_BUTTON_PRESSED, WM_APP_SELECTION_GESTURE,
+    WM_APP_DISMISS_OVERLAY, WM_APP_PASTE_BUTTON_PRESSED, WM_APP_SELECTION_GESTURE,
 };
 use crate::domain::geometry::{PhysicalPoint, PhysicalRect};
+use crate::domain::paste_button::PasteButton;
 use crate::platform::display_environment::is_text_ibeam_cursor_active;
 use crate::platform::keyboard_state::is_key_held;
 use crate::platform::low_level_hook::LowLevelHook;
-use crate::platform::middle_button_press::MiddleButtonPress;
 use crate::platform::mouse_input::OWN_INPUT_MARKER;
+use crate::platform::paste_button_press::PasteButtonPress;
 
 static TARGET_OVERLAY_HWND: AtomicIsize = AtomicIsize::new(0);
 static IS_DETECTION_PAUSED: AtomicBool = AtomicBool::new(false);
@@ -168,6 +170,14 @@ fn is_point_inside_visible_overlay(point: PhysicalPoint) -> bool {
     bounds.contains(point)
 }
 
+fn paste_button_of(message_id: u32) -> Option<PasteButton> {
+    match message_id {
+        WM_MBUTTONDOWN | WM_MBUTTONUP => Some(PasteButton::Middle),
+        WM_RBUTTONDOWN | WM_RBUTTONUP => Some(PasteButton::Right),
+        _ => None,
+    }
+}
+
 fn post_to_overlay(message_id: u32) {
     let raw_hwnd = TARGET_OVERLAY_HWND.load(Ordering::Acquire);
     if raw_hwnd != 0 {
@@ -187,7 +197,7 @@ unsafe extern "system" fn low_level_mouse_procedure(
         let mouse_event = unsafe { &*(lparam.0 as *const MSLLHOOKSTRUCT) };
         let cursor_point = PhysicalPoint::new(mouse_event.pt.x, mouse_event.pt.y);
         let message_id = wparam.0 as u32;
-        MiddleButtonPress::notice_typing(cursor_point, mouse_event.time);
+        PasteButtonPress::notice_typing(cursor_point, mouse_event.time);
         if message_id == WM_LBUTTONDOWN {
             LATEST_PRESS_X_PX.store(cursor_point.x, Ordering::Release);
             LATEST_PRESS_Y_PX.store(cursor_point.y, Ordering::Release);
@@ -219,13 +229,13 @@ unsafe extern "system" fn low_level_mouse_procedure(
             }
             WM_RBUTTONDOWN | WM_MBUTTONDOWN | WM_MOUSEWHEEL | WM_MOUSEHWHEEL => {
                 let is_inside_overlay = is_point_inside_visible_overlay(cursor_point);
-                let is_held_back = message_id == WM_MBUTTONDOWN
-                    && !is_inside_overlay
+                let is_held_back = !is_inside_overlay
                     && !IS_DETECTION_PAUSED.load(Ordering::Acquire)
-                    && MiddleButtonPress::hold_back(cursor_point);
+                    && paste_button_of(message_id)
+                        .is_some_and(|button| PasteButtonPress::hold_back(button, cursor_point));
                 // Comes first, because Wisp can restart when the bar has closed.
                 if is_held_back {
-                    post_to_overlay(WM_APP_MIDDLE_BUTTON_PRESSED);
+                    post_to_overlay(WM_APP_PASTE_BUTTON_PRESSED);
                 }
                 if !is_inside_overlay && IS_OVERLAY_VISIBLE.load(Ordering::Acquire) {
                     post_to_overlay(WM_APP_DISMISS_OVERLAY);
@@ -234,7 +244,12 @@ unsafe extern "system" fn low_level_mouse_procedure(
                     return HELD_BACK;
                 }
             }
-            WM_MBUTTONUP if MiddleButtonPress::hold_back_release() => return HELD_BACK,
+            WM_RBUTTONUP | WM_MBUTTONUP
+                if paste_button_of(message_id)
+                    .is_some_and(PasteButtonPress::hold_back_release) =>
+            {
+                return HELD_BACK;
+            }
             WM_LBUTTONUP
                 if BUTTON_DOWN_ACTIVE.swap(false, Ordering::AcqRel)
                     && !IS_DETECTION_PAUSED.load(Ordering::Acquire)

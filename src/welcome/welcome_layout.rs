@@ -2,9 +2,12 @@
 
 use crate::domain::ai_assistant::AiAssistant;
 use crate::domain::geometry::{LogicalPoint, LogicalRect};
+use crate::domain::paste_button::PasteButton;
 use crate::domain::web_button::WebSite;
 use crate::localization::ui_language::UiLanguage;
-use crate::rendering::form_controls::{choice_area, control_bounds, split_evenly};
+use crate::rendering::form_controls::{
+    CONTROL_HEIGHT_DIP, choice_area, control_bounds, split_evenly,
+};
 
 pub const WINDOW_WIDTH_DIP: f32 = 420.0;
 const MARGIN_DIP: f32 = 24.0;
@@ -15,7 +18,9 @@ const BUTTON_HEIGHT_DIP: f32 = 32.0;
 const BUTTON_WIDTH_DIP: f32 = 120.0;
 const BUTTON_GAP_DIP: f32 = 8.0;
 const BOTTOM_MARGIN_DIP: f32 = 18.0;
-const SETTING_HEIGHT_DIP: f32 = 74.0;
+const SETTING_HEIGHT_DIP: f32 = 66.0;
+/// Its choices are below the text instead of next to it.
+const PASTE_CARD_HEIGHT_DIP: f32 = 102.0;
 const CARD_GAP_DIP: f32 = 8.0;
 const ASSISTANT_CARD_HEIGHT_DIP: f32 = 48.0;
 const CARD_PADDING_DIP: f32 = 12.0;
@@ -53,10 +58,7 @@ impl WelcomeStep {
 
     fn buttons_y_dip(self) -> f32 {
         match self {
-            Self::News => {
-                let setting_count = SETTING_SWITCHES.len();
-                setting_bounds(setting_count).y - CARD_GAP_DIP + BOTTOM_MARGIN_DIP
-            }
+            Self::News => updates_card_bounds().bottom() + BOTTOM_MARGIN_DIP,
             _ => TOUR_BUTTONS_Y_DIP,
         }
     }
@@ -69,7 +71,7 @@ impl WelcomeStep {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum WelcomeCommand {
     ToggleCopyOnSelection,
-    ToggleMiddleButtonPaste,
+    SelectPasteButton(Option<PasteButton>),
     ToggleAutomaticUpdates,
     SelectAssistant(AiAssistant),
     ToggleSite(WebSite),
@@ -78,12 +80,6 @@ pub enum WelcomeCommand {
     Continue,
 }
 
-const SETTING_SWITCHES: [WelcomeCommand; 3] = [
-    WelcomeCommand::ToggleCopyOnSelection,
-    WelcomeCommand::ToggleMiddleButtonPaste,
-    WelcomeCommand::ToggleAutomaticUpdates,
-];
-
 /// Every control of a step in the order of the `Tab` key.
 pub fn controls_of(
     step: WelcomeStep,
@@ -91,8 +87,12 @@ pub fn controls_of(
 ) -> Vec<(WelcomeCommand, LogicalRect)> {
     let mut controls = Vec::new();
     if matches!(step, WelcomeStep::Personalize | WelcomeStep::News) {
-        let switches = SETTING_SWITCHES.into_iter().enumerate();
-        controls.extend(switches.map(|(index, command)| (command, setting_bounds(index))));
+        let places: [LogicalRect; PasteButton::CHOICES.len()] =
+            split_evenly(choice_area(paste_control_bounds()));
+        let choices = PasteButton::CHOICES.map(WelcomeCommand::SelectPasteButton);
+        controls.push((WelcomeCommand::ToggleCopyOnSelection, copy_card_bounds()));
+        controls.extend(choices.into_iter().zip(places));
+        controls.push((WelcomeCommand::ToggleAutomaticUpdates, updates_card_bounds()));
     }
     if step == WelcomeStep::Personalize {
         let places: [LogicalRect; AiAssistant::ALL.len()] =
@@ -153,19 +153,35 @@ pub fn next_focus(
     controls[next].0
 }
 
-fn setting_bounds(index: usize) -> LogicalRect {
+fn copy_card_bounds() -> LogicalRect {
+    LogicalRect::new(MARGIN_DIP, CONTENT_Y_DIP, CONTENT_WIDTH_DIP, SETTING_HEIGHT_DIP)
+}
+
+pub fn paste_card_bounds() -> LogicalRect {
+    card_below(copy_card_bounds(), PASTE_CARD_HEIGHT_DIP)
+}
+
+/// Along the lower edge of its card.
+pub fn paste_control_bounds() -> LogicalRect {
+    let card = paste_card_bounds();
     LogicalRect::new(
-        MARGIN_DIP,
-        CONTENT_Y_DIP + (SETTING_HEIGHT_DIP + CARD_GAP_DIP) * index as f32,
-        CONTENT_WIDTH_DIP,
-        SETTING_HEIGHT_DIP,
+        card.x + CARD_PADDING_DIP,
+        card.bottom() - CARD_PADDING_DIP - CONTROL_HEIGHT_DIP,
+        card.width - 2.0 * CARD_PADDING_DIP,
+        CONTROL_HEIGHT_DIP,
     )
 }
 
-/// Below the switches.
+pub fn updates_card_bounds() -> LogicalRect {
+    card_below(paste_card_bounds(), SETTING_HEIGHT_DIP)
+}
+
 pub fn assistant_card_bounds() -> LogicalRect {
-    let card = setting_bounds(SETTING_SWITCHES.len());
-    LogicalRect::new(card.x, card.y, card.width, ASSISTANT_CARD_HEIGHT_DIP)
+    card_below(updates_card_bounds(), ASSISTANT_CARD_HEIGHT_DIP)
+}
+
+fn card_below(card: LogicalRect, height_dip: f32) -> LogicalRect {
+    LogicalRect::new(card.x, card.bottom() + CARD_GAP_DIP, card.width, height_dip)
 }
 
 pub fn assistant_control_bounds() -> LogicalRect {

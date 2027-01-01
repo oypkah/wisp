@@ -11,6 +11,7 @@ use crate::domain::ai_assistant::AiAssistant;
 use crate::domain::currency::Currency;
 use crate::domain::geometry::{LogicalPoint, LogicalRect};
 use crate::domain::keyboard_selection::KeyboardSelectionMode;
+use crate::domain::paste_button::PasteButton;
 use crate::domain::keyboard_shortcut::ShortcutPurpose;
 use crate::domain::update_mode::UpdateMode;
 use crate::domain::web_button::WebButtonTarget;
@@ -65,7 +66,7 @@ pub enum SettingsCommand {
     ToggleStartup,
     SelectUpdates(UpdateMode),
     ToggleCopyOnSelection,
-    ToggleMiddleButtonPaste,
+    SelectPasteButton(Option<PasteButton>),
     SelectKeyboardSelection(KeyboardSelectionMode),
     RecordShortcut(ShortcutPurpose),
     SelectAssistant(AiAssistant),
@@ -383,12 +384,7 @@ impl LayoutBuilder {
             settings.copies_selection,
             SettingsCommand::ToggleCopyOnSelection,
         );
-        self.add_toggle_row(
-            text.settings_middle_button_paste,
-            text.settings_hint_middle_button_paste,
-            settings.pastes_with_middle_button,
-            SettingsCommand::ToggleMiddleButtonPaste,
-        );
+        self.add_paste_button_row(settings.paste_button);
         self.add_keyboard_selection_row(settings.keyboard_selection);
         if settings.keyboard_selection != KeyboardSelectionMode::Off {
             self.add_shortcut_row(
@@ -642,6 +638,15 @@ impl LayoutBuilder {
             text.settings_hint_updates_ask
         };
         self.add_segments_row(text.settings_updates, hint, options);
+    }
+
+    fn add_paste_button_row(&mut self, selected: Option<PasteButton>) {
+        let text = self.text;
+        let options = PasteButton::CHOICES.map(|choice| {
+            let name = text.paste_button_name(choice);
+            (name, choice == selected, SettingsCommand::SelectPasteButton(choice))
+        });
+        self.add_segments_row(text.settings_mouse_paste, text.mouse_paste_hint(selected), options);
     }
 
     fn add_keyboard_selection_row(&mut self, selected: KeyboardSelectionMode) {
@@ -902,7 +907,7 @@ mod tests {
             SettingsCommand::ToggleStartup,
             SettingsCommand::SelectUpdates(UpdateMode::Ask),
             SettingsCommand::ToggleCopyOnSelection,
-            SettingsCommand::ToggleMiddleButtonPaste,
+            SettingsCommand::SelectPasteButton(Some(PasteButton::Right)),
             SettingsCommand::SelectKeyboardSelection(KeyboardSelectionMode::Automatic),
             SettingsCommand::RecordShortcut(ShortcutPurpose::ReadScreenText),
             SettingsCommand::RecordShortcut(ShortcutPurpose::OpenForSelection),

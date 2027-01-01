@@ -11,6 +11,7 @@ use crate::domain::action_identifier::ActionIdentifier;
 use crate::domain::ai_assistant::AiAssistant;
 use crate::domain::currency::Currency;
 use crate::domain::keyboard_selection::KeyboardSelectionMode;
+use crate::domain::paste_button::PasteButton;
 use crate::domain::keyboard_shortcut::{KeyboardShortcut, ShortcutAssignments, ShortcutPurpose};
 use crate::domain::update_mode::UpdateMode;
 use crate::domain::web_button::{WebButton, WebButtonTarget, WebSite};
@@ -36,6 +37,8 @@ const KEY_ATTEMPTED_UPDATE: &str = "attempted_update";
 /// turn off the search for them.
 const KEY_CHECKS_FOR_UPDATES: &str = "check_for_updates";
 const KEY_COPIES_SELECTION: &str = "copy_on_selection";
+const KEY_PASTE_BUTTON: &str = "paste_button";
+/// Written by versions that could only paste with the middle button.
 const KEY_PASTES_WITH_MIDDLE_BUTTON: &str = "middle_button_paste";
 const VALUE_FALSE: &str = "false";
 const KEY_ACTION_ORDER: &str = "action_order";
@@ -100,7 +103,8 @@ pub struct UserSettings {
     pub attempted_update: Option<ReleaseVersion>,
     /// Whether text selected with the mouse is copied without a click.
     pub copies_selection: bool,
-    pub pastes_with_middle_button: bool,
+    /// `None` when no mouse button pastes.
+    pub paste_button: Option<PasteButton>,
     /// Identifiers in the order chosen by the user; empty for the default order.
     pub action_order: Vec<String>,
     disabled_actions: BTreeSet<String>,
@@ -148,8 +152,9 @@ impl UserSettings {
                     settings.updates = UpdateMode::Off;
                 }
                 KEY_COPIES_SELECTION => settings.copies_selection = value == VALUE_TRUE,
-                KEY_PASTES_WITH_MIDDLE_BUTTON => {
-                    settings.pastes_with_middle_button = value == VALUE_TRUE;
+                KEY_PASTE_BUTTON => settings.paste_button = PasteButton::from_storage_name(value),
+                KEY_PASTES_WITH_MIDDLE_BUTTON if value == VALUE_TRUE => {
+                    settings.paste_button = Some(PasteButton::Middle);
                 }
                 KEY_ACTION_ORDER => {
                     settings.action_order =
@@ -197,7 +202,7 @@ impl UserSettings {
             format!("{KEY_ASSISTANT}={}", self.assistant.storage_name()),
             format!("{KEY_UPDATES}={}", self.updates.storage_name()),
             format!("{KEY_COPIES_SELECTION}={}", self.copies_selection),
-            format!("{KEY_PASTES_WITH_MIDDLE_BUTTON}={}", self.pastes_with_middle_button),
+            format!("{KEY_PASTE_BUTTON}={}", PasteButton::storage_name(self.paste_button)),
         ];
         if let Some(currency) = self.target_currency {
             lines.push(format!("{KEY_TARGET_CURRENCY}={currency}"));
@@ -376,7 +381,7 @@ mod tests {
             updates: UpdateMode::Ask,
             attempted_update: ReleaseVersion::parse("1.3.0"),
             copies_selection: true,
-            pastes_with_middle_button: true,
+            paste_button: Some(PasteButton::Right),
             action_order: vec!["copy_text".to_string(), "cut_text".to_string()],
             ..UserSettings::default()
         };
@@ -399,6 +404,13 @@ mod tests {
     fn updates_stay_off_after_the_update_that_installs_them() {
         assert_eq!(UserSettings::parse("check_for_updates=false").updates, UpdateMode::Off);
         assert_eq!(UserSettings::parse("check_for_updates=true").updates, UpdateMode::Automatic);
+    }
+
+    #[test]
+    fn the_middle_button_still_pastes_after_an_update() {
+        let paste_button = |text| UserSettings::parse(text).paste_button;
+        assert_eq!(paste_button("middle_button_paste=true"), Some(PasteButton::Middle));
+        assert_eq!(paste_button("middle_button_paste=false"), None);
     }
 
     #[test]

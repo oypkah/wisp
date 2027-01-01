@@ -21,8 +21,8 @@ use crate::constants::theme_palette::ThemeColors;
 use crate::constants::update_constants::RELEASE_PAGE_URL;
 use crate::constants::window_identifiers::{
     WM_APP_BEHAVIOR_CHANGED, WM_APP_DISMISS_OVERLAY, WM_APP_EXCHANGE_RATES_READY, WM_APP_KEYBOARD_SELECTION,
-    WM_APP_LANGUAGE_CHANGED, WM_APP_MIDDLE_BUTTON_PRESSED, WM_APP_OPEN_SETTINGS,
-    WM_APP_OWN_WINDOW_CLOSED, WM_APP_PRACTICE_SUCCEEDED, WM_APP_SCREEN_TEXT_PRACTICE_SUCCEEDED, WM_APP_SCREEN_TEXT_READY,
+    WM_APP_LANGUAGE_CHANGED, WM_APP_OPEN_SETTINGS, WM_APP_OWN_WINDOW_CLOSED, WM_APP_PASTE_BUTTON_PRESSED,
+    WM_APP_PRACTICE_SUCCEEDED, WM_APP_SCREEN_TEXT_PRACTICE_SUCCEEDED, WM_APP_SCREEN_TEXT_READY,
     WM_APP_SELECTION_GESTURE, WM_APP_SELECTION_READY, WM_APP_TRAY_ICON_EVENT,
     WM_APP_UPDATE_PROGRESS, WM_APP_UPDATE_STATE_CHANGED,
 };
@@ -44,10 +44,10 @@ use crate::platform::display_environment::{
 use crate::platform::global_shortcuts::{GlobalShortcuts, pressed_shortcut};
 use crate::platform::keyboard_selection_detector::KeyboardSelectionDetector;
 use crate::platform::local_time::today;
-use crate::platform::middle_button_press::MiddleButtonPress;
 use crate::platform::mouse_selection_detector::MouseSelectionDetector;
 use crate::platform::overlay_dismissal_watcher::OverlayDismissalWatcher;
 use crate::platform::overlay_window::{OverlayWindow, WindowMessageHandler};
+use crate::platform::paste_button_press::PasteButtonPress;
 use crate::platform::shell_launcher::{
     is_application_installed_for, open_file_explorer, open_url,
 };
@@ -180,8 +180,7 @@ impl ApplicationController {
     fn apply_behavior_settings(&mut self) {
         self.global_shortcuts.register(self.settings_store.current().active_shortcuts());
         self.update_keyboard_detection();
-        let pastes_with_middle_button = self.settings_store.current().pastes_with_middle_button;
-        MiddleButtonPress::set_pasting_enabled(pastes_with_middle_button);
+        PasteButtonPress::choose_button(self.settings_store.current().paste_button);
         self.check_for_update();
         self.install_update_automatically();
         self.respect_changed_update_mode();
@@ -272,8 +271,8 @@ impl ApplicationController {
         }
     }
 
-    fn on_middle_button_pressed(&self) {
-        let Some(point) = MiddleButtonPress::undecided_point() else {
+    fn on_paste_button_pressed(&self) {
+        let Some(point) = PasteButtonPress::undecided_point() else {
             return;
         };
         let window = window_at(point);
@@ -281,9 +280,9 @@ impl ApplicationController {
             || self.is_application_excluded(window)
             || is_fullscreen_application_active(self.overlay_window_handle)
         {
-            MiddleButtonPress::pass_on();
+            PasteButtonPress::pass_on();
         } else {
-            self.selection_worker.request_paste_at_middle_button();
+            self.selection_worker.request_paste_at_mouse();
         }
     }
 
@@ -854,7 +853,7 @@ impl WindowMessageHandler for ApplicationController {
                 self.apply_behavior_settings();
                 self.notify_settings_window_of_update();
             }
-            WM_APP_MIDDLE_BUTTON_PRESSED => self.on_middle_button_pressed(),
+            WM_APP_PASTE_BUTTON_PRESSED => self.on_paste_button_pressed(),
             WM_APP_UPDATE_PROGRESS => {
                 self.process_update_steps();
                 self.restart_if_unnoticed();

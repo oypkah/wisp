@@ -502,9 +502,9 @@ impl SettingsWindow {
             SettingsCommand::ToggleCopyOnSelection => self.change_behavior(|settings| {
                 settings.copies_selection = !settings.copies_selection;
             }),
-            SettingsCommand::ToggleMiddleButtonPaste => self.change_behavior(|settings| {
-                settings.pastes_with_middle_button = !settings.pastes_with_middle_button;
-            }),
+            SettingsCommand::SelectPasteButton(button) => {
+                self.change_behavior(|settings| settings.paste_button = button);
+            }
             SettingsCommand::ToggleStartup => set_starts_with_windows(!starts_with_windows()),
             SettingsCommand::SelectKeyboardSelection(mode) => {
                 self.change_behavior(|settings| settings.keyboard_selection = mode);
@@ -1311,6 +1311,7 @@ mod tests {
     use super::*;
     use crate::domain::keyboard_selection::KeyboardSelectionMode;
     use crate::domain::keyboard_shortcut::ShortcutPurpose;
+    use crate::domain::paste_button::PasteButton;
     use crate::rendering::direct2d_canvas::measure_single_line_text_width_dip;
     use crate::rendering::form_controls::toggle_track_bounds;
     use crate::update::release::ReleaseVersion;
@@ -1350,24 +1351,28 @@ mod tests {
                 settings.add_web_button(WebButtonTarget::Site(site));
             }
             let actions = registry.action_summaries(text, settings.web_buttons(), &[]);
-            for (state, update, mode) in [
+            for (state, update, mode, paste_button) in [
                 (
                     ShortcutFieldState::Idle,
                     UpdateState::NoneKnown,
                     KeyboardSelectionMode::Shortcut,
+                    Some(PasteButton::Middle),
                 ),
                 (
                     ShortcutFieldState::Waiting(ShortcutPurpose::ReadScreenText),
                     UpdateState::Available(long_version),
                     KeyboardSelectionMode::Automatic,
+                    Some(PasteButton::Right),
                 ),
                 (
                     ShortcutFieldState::Rejected(ShortcutPurpose::OpenForSelection),
                     UpdateState::Downloading,
                     KeyboardSelectionMode::Automatic,
+                    None,
                 ),
             ] {
                 settings.keyboard_selection = mode;
+                settings.paste_button = paste_button;
                 let system_state = SystemState {
                     starts_with_windows: false,
                     regional_currency: Currency::EURO,

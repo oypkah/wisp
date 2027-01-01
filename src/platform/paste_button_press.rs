@@ -1,18 +1,20 @@
-//! A press of the middle button that waits for the decision whether it pastes.
+//! A press of a mouse button that waits for the decision whether it pastes.
 //!
 //! Only an application can tell whether there is a text field at the mouse, and a
 //! mouse hook must not wait for an answer. So the hook holds the press back, and
 //! the application gets it a moment later unless Wisp keeps it.
 
-use std::sync::atomic::{AtomicBool, AtomicI32, AtomicU8, AtomicU32, Ordering};
+use std::sync::atomic::{AtomicI32, AtomicU8, AtomicU32, Ordering};
 
 use crate::constants::layout_metrics::MINIMUM_DRAG_DISTANCE_PHYSICAL_PX;
 use crate::domain::geometry::PhysicalPoint;
+use crate::domain::paste_button::PasteButton;
 use crate::platform::display_environment::is_text_ibeam_cursor_active;
 use crate::platform::keyboard_state::{held_modifiers, latest_input_time_ms};
-use crate::platform::mouse_input::{ButtonEvent, send_middle_button};
+use crate::platform::mouse_input::{ButtonEvent, send_button};
 
-static IS_PASTING_ENABLED: AtomicBool = AtomicBool::new(false);
+static CHOSEN_BUTTON: ButtonSlot = ButtonSlot::new();
+static PRESSED_BUTTON: ButtonSlot = ButtonSlot::new();
 static CURRENT_PRESS: PressState = PressState::new();
 static PRESS_X_PX: AtomicI32 = AtomicI32::new(0);
 static PRESS_Y_PX: AtomicI32 = AtomicI32::new(0);
@@ -22,11 +24,12 @@ static LATEST_MOUSE_EVENT_TIME_MS: AtomicU32 = AtomicU32::new(0);
 static TYPING_X_PX: AtomicI32 = AtomicI32::new(i32::MIN);
 static TYPING_Y_PX: AtomicI32 = AtomicI32::new(i32::MIN);
 
-pub struct MiddleButtonPress;
+pub struct PasteButtonPress;
 
-impl MiddleButtonPress {
-    pub fn set_pasting_enabled(is_enabled: bool) {
-        IS_PASTING_ENABLED.store(is_enabled, Ordering::Release);
+impl PasteButtonPress {
+    /// `None` when no button pastes.
+    pub fn choose_button(button: Option<PasteButton>) {
+        CHOSEN_BUTTON.store(button);
     }
 
     /// Called by the mouse hook before every event, while the latest input is still the
@@ -43,21 +46,23 @@ impl MiddleButtonPress {
     /// Called by the mouse hook. Returns whether the press is held back, and only
     /// does so where the mouse cursor points to text. Many applications hide it while
     /// the user is typing, each in its own way, until the mouse has moved.
-    pub fn hold_back(point: PhysicalPoint) -> bool {
-        let can_paste = IS_PASTING_ENABLED.load(Ordering::Acquire)
+    /// Together with a key such as `Ctrl`, the button keeps its usual meaning.
+    pub fn hold_back(button: PasteButton, point: PhysicalPoint) -> bool {
+        let can_paste = CHOSEN_BUTTON.load() == Some(button)
             && held_modifiers() == Default::default()
             && (is_text_ibeam_cursor_active() || is_typing_position(point));
         if can_paste {
             PRESS_X_PX.store(point.x, Ordering::Release);
             PRESS_Y_PX.store(point.y, Ordering::Release);
+            PRESSED_BUTTON.store(Some(button));
             CURRENT_PRESS.begin();
         }
         can_paste
     }
 
     /// Called by the mouse hook. Returns whether the release is held back too.
-    pub fn hold_back_release() -> bool {
-        CURRENT_PRESS.release()
+    pub fn hold_back_release(button: PasteButton) -> bool {
+        PRESSED_BUTTON.load() == Some(button) && CURRENT_PRESS.release()
     }
 
     /// Where the button was pressed, or `None` if that has already been dealt with.
@@ -76,10 +81,12 @@ impl MiddleButtonPress {
     }
 
     pub fn pass_on() {
-        if CURRENT_PRESS.is_undecided() {
-            send_middle_button(ButtonEvent::Press);
+        if let Some(button) = PRESSED_BUTTON.load()
+            && CURRENT_PRESS.is_undecided()
+        {
+            send_button(button, ButtonEvent::Press);
             if CURRENT_PRESS.pass_on() == PassedOnRelease::IsMissing {
-                send_middle_button(ButtonEvent::Release);
+                send_button(button, ButtonEvent::Release);
             }
         }
     }
@@ -96,6 +103,30 @@ fn is_typing_position(point: PhysicalPoint) -> bool {
 /// The clock of Windows starts again at zero after seven weeks.
 const fn is_later(time_ms: u32, earlier_time_ms: u32) -> bool {
     time_ms.wrapping_sub(earlier_time_ms).cast_signed() > 0
+}
+
+/// A button, or none, that the hook and other threads share.
+struct ButtonSlot(AtomicU8);
+
+const NO_BUTTON: u8 = 0;
+
+impl ButtonSlot {
+    const fn new() -> Self {
+        Self(AtomicU8::new(NO_BUTTON))
+    }
+
+    const fn code_of(button: PasteButton) -> u8 {
+        NO_BUTTON + 1 + button as u8
+    }
+
+    fn store(&self, button: Option<PasteButton>) {
+        self.0.store(button.map_or(NO_BUTTON, Self::code_of), Ordering::Release);
+    }
+
+    fn load(&self) -> Option<PasteButton> {
+        let code = self.0.load(Ordering::Acquire);
+        PasteButton::ALL.into_iter().find(|button| Self::code_of(*button) == code)
+    }
 }
 
 const NOT_PRESSED: u8 = 0;
@@ -177,6 +208,16 @@ mod tests {
         assert!(!is_later(10, 20));
         assert!(is_later(5, u32::MAX - 5));
         assert!(!is_later(u32::MAX - 5, 5));
+    }
+
+    #[test]
+    fn every_choice_of_a_button_is_kept() {
+        let slot = ButtonSlot::new();
+        assert_eq!(slot.load(), None);
+        for choice in PasteButton::CHOICES {
+            slot.store(choice);
+            assert_eq!(slot.load(), choice);
+        }
     }
 
     #[test]

@@ -51,6 +51,17 @@ impl UiAutomationSelectionReader {
         })
     }
 
+    /// Asks whether the mouse points to the text that typing would replace.
+    pub fn is_selection_at(point: PhysicalPoint) -> bool {
+        let automation = unsafe {
+            CoCreateInstance::<_, IUIAutomation>(&CUIAutomation, None, CLSCTX_INPROC_SERVER)
+        };
+        automation
+            .ok()
+            .and_then(|automation| Self::read_focused_selection(&automation)?.visible_areas)
+            .is_some_and(|areas| areas.iter().any(|area| area.contains(point)))
+    }
+
     /// The element at the point can be a part of the text field, such as a paragraph,
     /// so those around it are asked as well until one of them knows. In Visual Studio
     /// it is the frame of the editor, so in the end those inside it are asked too.
@@ -182,6 +193,13 @@ impl UiAutomationSelectionReader {
         Some(if is_added { text[line_number.len()..].to_string() } else { text })
     }
 
+    fn read_focused_selection(automation: &IUIAutomation) -> Option<CapturedSelection> {
+        (0..FOCUSED_ELEMENT_MAX_ATTEMPTS).find_map(|_| {
+            let focused_element = unsafe { automation.GetFocusedElement() }.ok()?;
+            Self::extract_from_element(automation, &focused_element)
+        })
+    }
+
     fn extract_from_element(
         automation: &IUIAutomation,
         element: &IUIAutomationElement,
@@ -248,10 +266,7 @@ impl SelectionReader for UiAutomationSelectionReader {
             let automation: IUIAutomation =
                 CoCreateInstance(&CUIAutomation, None, CLSCTX_INPROC_SERVER).ok()?;
 
-            let focused_selection = (0..FOCUSED_ELEMENT_MAX_ATTEMPTS).find_map(|_| {
-                let focused_element = automation.GetFocusedElement().ok()?;
-                Self::extract_from_element(&automation, &focused_element)
-            });
+            let focused_selection = Self::read_focused_selection(&automation);
             if focused_selection.is_some() {
                 return focused_selection;
             }

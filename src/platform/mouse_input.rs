@@ -11,6 +11,7 @@ use windows::Win32::UI::Input::KeyboardAndMouse::{
 use windows::Win32::UI::WindowsAndMessaging::{GetSystemMetrics, SM_SWAPBUTTON};
 
 use crate::domain::geometry::PhysicalPoint;
+use crate::domain::paste_button::PasteButton;
 use crate::platform::display_environment::{query_cursor_position, query_virtual_screen_bounds};
 
 /// Lets the mouse hook recognize these events, which are no gestures of the user.
@@ -29,23 +30,34 @@ pub fn double_click_time() -> Duration {
     Duration::from_millis(u64::from(unsafe { GetDoubleClickTime() }))
 }
 
-pub fn send_middle_button(event: ButtonEvent) {
+const LEFT: [MOUSE_EVENT_FLAGS; 2] = [MOUSEEVENTF_LEFTDOWN, MOUSEEVENTF_LEFTUP];
+const RIGHT: [MOUSE_EVENT_FLAGS; 2] = [MOUSEEVENTF_RIGHTDOWN, MOUSEEVENTF_RIGHTUP];
+
+/// The press and the release of the main button and of the other one. Windows swaps
+/// the buttons of these events too if the user has swapped them.
+fn main_and_secondary_button() -> [[MOUSE_EVENT_FLAGS; 2]; 2] {
+    let is_swapped = unsafe { GetSystemMetrics(SM_SWAPBUTTON) } != 0;
+    if is_swapped { [RIGHT, LEFT] } else { [LEFT, RIGHT] }
+}
+
+pub fn send_button(button: PasteButton, event: ButtonEvent) {
+    let [press, release] = match button {
+        PasteButton::Middle => [MOUSEEVENTF_MIDDLEDOWN, MOUSEEVENTF_MIDDLEUP],
+        PasteButton::Right => {
+            let [_, secondary_button] = main_and_secondary_button();
+            secondary_button
+        }
+    };
     send(&[button_event(match event {
-        ButtonEvent::Press => MOUSEEVENTF_MIDDLEDOWN,
-        ButtonEvent::Release => MOUSEEVENTF_MIDDLEUP,
+        ButtonEvent::Press => press,
+        ButtonEvent::Release => release,
     })]);
 }
 
 /// Clicks with the main button. The mouse may have moved on, so it goes back to
 /// where it is now.
 pub fn click_at(point: PhysicalPoint) -> bool {
-    // Windows swaps the buttons of these events too.
-    let is_swapped = unsafe { GetSystemMetrics(SM_SWAPBUTTON) } != 0;
-    let (press, release) = if is_swapped {
-        (MOUSEEVENTF_RIGHTDOWN, MOUSEEVENTF_RIGHTUP)
-    } else {
-        (MOUSEEVENTF_LEFTDOWN, MOUSEEVENTF_LEFTUP)
-    };
+    let [[press, release], _] = main_and_secondary_button();
     send(&[
         move_event(point),
         button_event(press),

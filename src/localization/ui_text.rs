@@ -6,6 +6,7 @@ use std::fmt::Display;
 use windows::core::PCWSTR;
 
 use crate::domain::measurement::Unit;
+use crate::domain::paste_button::PasteButton;
 
 /// Stands for the current shortcut in a translation.
 pub const SHORTCUT_PLACEHOLDER: &str = "{shortcut}";
@@ -112,7 +113,8 @@ pub struct UiText {
     /// Replaces the hint while updates are installed without a question.
     pub settings_hint_updates_automatic: &'static str,
     pub settings_hint_copy_on_selection: &'static str,
-    pub settings_hint_middle_button_paste: &'static str,
+    pub settings_hint_mouse_paste: &'static str,
+    pub settings_hint_right_button_paste: &'static str,
     pub settings_hint_read_screen_text: &'static str,
     pub settings_hint_assistant: &'static str,
     pub settings_hint_language: &'static str,
@@ -131,7 +133,9 @@ pub struct UiText {
     pub settings_updates: &'static str,
     pub settings_updates_ask: &'static str,
     pub settings_copy_on_selection: &'static str,
-    pub settings_middle_button_paste: &'static str,
+    pub settings_mouse_paste: &'static str,
+    pub settings_middle_button: &'static str,
+    pub settings_right_button: &'static str,
     /// Contains `VERSION_PLACEHOLDER`.
     pub settings_update_available: &'static str,
     /// The button that installs the update.
@@ -223,6 +227,23 @@ pub struct UiText {
     pub welcome_buttons_note: &'static str,
     /// Stands below `about_release_notes` after an update. Contains `VERSION_PLACEHOLDER`.
     pub news_subtitle: &'static str,
+}
+
+impl UiText {
+    pub const fn paste_button_name(&self, choice: Option<PasteButton>) -> &'static str {
+        match choice {
+            None => self.settings_off,
+            Some(PasteButton::Middle) => self.settings_middle_button,
+            Some(PasteButton::Right) => self.settings_right_button,
+        }
+    }
+
+    pub const fn mouse_paste_hint(&self, choice: Option<PasteButton>) -> &'static str {
+        match choice {
+            Some(PasteButton::Right) => self.settings_hint_right_button_paste,
+            None | Some(PasteButton::Middle) => self.settings_hint_mouse_paste,
+        }
+    }
 }
 
 #[cfg(test)]

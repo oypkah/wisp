@@ -275,9 +275,9 @@ impl WelcomeWindow {
             WelcomeCommand::ToggleCopyOnSelection => self.change_behavior(|settings| {
                 settings.copies_selection = !settings.copies_selection;
             }),
-            WelcomeCommand::ToggleMiddleButtonPaste => self.change_behavior(|settings| {
-                settings.pastes_with_middle_button = !settings.pastes_with_middle_button;
-            }),
+            WelcomeCommand::SelectPasteButton(button) => {
+                self.change_behavior(|settings| settings.paste_button = button);
+            }
             WelcomeCommand::ToggleAutomaticUpdates => self.change_behavior(|settings| {
                 let was_automatic = settings.updates == UpdateMode::Automatic;
                 settings.updates = UpdateMode::with_automatic_installation(!was_automatic);

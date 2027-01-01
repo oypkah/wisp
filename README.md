@@ -47,7 +47,7 @@ If the text cannot be edited, the result is copied instead. There are buttons fo
 Two settings bring the habits of a terminal to every application. Both are off until you turn them on, in the welcome window or in the settings.
 
 - **Copy when selecting.** Text you select with the mouse is on the clipboard at once. The bar opens as usual, with a check mark on the copy button.
-- **Paste with the middle button.** Click a text field with the mouse wheel, and Wisp pastes there. Everywhere else, the middle button does what it always did, such as opening a link in a new tab. Terminals and File Explorer are left alone.
+- **Paste with the mouse.** Choose the middle or the right button, click a text field with it, and Wisp pastes there. Click the selected text to replace it. Everywhere else, the button does what it always did, such as opening a link in a new tab or a menu. If you choose the right button, <kbd>Ctrl</kbd> + right-click opens the usual menu in text fields. Terminals and File Explorer are left alone.
 
 ## Instant results
 
@@ -106,7 +106,7 @@ Click the gear at the right end of the bar, or the Wisp icon next to the clock.
 - **Accent color.** The one in Windows, one of the suggested colors, or your own.
 - **Applications.** Choose where Wisp should stay closed.
 - **Start with Windows.** On by default.
-- **Copy when selecting** and **paste with the middle button.** [Off by default](#copy-and-paste-with-the-mouse).
+- **Copy when selecting** and **paste with the mouse.** [Off by default](#copy-and-paste-with-the-mouse).
 - **Updates.** Automatically, only after you agree, or not at all.
 - **Language.** Wisp follows Windows and speaks Chinese (Simplified), Dutch, English, French, German, Italian, Japanese, Korean, Polish, Portuguese (Brazil), Russian, Spanish, Turkish, and Ukrainian.
 

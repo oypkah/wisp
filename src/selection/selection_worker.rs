@@ -26,9 +26,9 @@ use crate::platform::display_environment::{
     window_at,
 };
 use crate::platform::keyboard_selection_detector::KeyboardSelectionDetector;
-use crate::platform::middle_button_press::MiddleButtonPress;
 use crate::platform::mouse_input::{click_at, double_click_time};
 use crate::platform::mouse_selection_detector::MouseSelectionDetector;
+use crate::platform::paste_button_press::PasteButtonPress;
 use crate::platform::system_clipboard::{
     ClipboardSnapshot, EditingShortcut, send_editing_shortcut, write_clipboard_unicode_text,
 };
@@ -62,8 +62,8 @@ enum WorkerRequest {
         edit: SelectionEdit,
         target_window_handle: isize,
     },
-    /// Decides about the press that `MiddleButtonPress` holds back.
-    PasteAtMiddleButton,
+    /// Decides about the press that `PasteButtonPress` holds back.
+    PasteAtMouse,
 }
 
 pub struct ExtractedSelection {
@@ -118,8 +118,8 @@ impl SelectionWorker {
         });
     }
 
-    pub fn request_paste_at_middle_button(&self) {
-        self.send(WorkerRequest::PasteAtMiddleButton);
+    pub fn request_paste_at_mouse(&self) {
+        self.send(WorkerRequest::PasteAtMouse);
     }
 
     /// Whether Wisp must not end now, because the worker may have changed the
@@ -194,9 +194,9 @@ fn run_worker(
                     selection_reader.stop_waiting_for_late_answer();
                     apply_edit(edit, target_window_handle);
                 }
-                WorkerRequest::PasteAtMiddleButton => {
+                WorkerRequest::PasteAtMouse => {
                     selection_reader.stop_waiting_for_late_answer();
-                    paste_at_middle_button();
+                    paste_at_mouse();
                 }
             }
         }
@@ -334,22 +334,29 @@ fn read_until_new(
     Some(captured)
 }
 
-/// Moves the text cursor to the mouse and pastes there. Everywhere except in text
-/// fields, the application gets the press after all.
-fn paste_at_middle_button() {
-    let Some(point) = MiddleButtonPress::undecided_point() else {
+/// Replaces the selected text if the mouse points to it. Otherwise moves the text
+/// cursor to the mouse and pastes there. Everywhere except in text fields, the
+/// application gets the press after all.
+fn paste_at_mouse() {
+    let Some(point) = PasteButtonPress::undecided_point() else {
         return;
     };
     let window = window_at(point);
     if !accepts_editing_shortcuts(window) || !UiAutomationSelectionReader::is_text_field_at(point) {
-        MiddleButtonPress::pass_on();
+        PasteButtonPress::pass_on();
         return;
     }
-    MiddleButtonPress::keep();
-    wait_until_click_stands_alone(point);
-    if click_at(point) && wait_until_active(window) {
-        send_editing_shortcut(EditingShortcut::Paste);
+    PasteButtonPress::keep();
+    let is_selection_replaced = foreground_window_handle() == window.0 as isize
+        && UiAutomationSelectionReader::is_selection_at(point);
+    if !is_selection_replaced {
+        // A click would also remove the selection.
+        wait_until_click_stands_alone(point);
+        if !click_at(point) || !wait_until_active(window) {
+            return;
+        }
     }
+    send_editing_shortcut(EditingShortcut::Paste);
 }
 
 /// Together with an earlier click, this one would select a word, which the pasted
