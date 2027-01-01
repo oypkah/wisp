@@ -5,9 +5,7 @@ use std::borrow::Cow;
 use crate::actions::action_registry::ActionSummary;
 use crate::actions::selection_action::ActionPlacement;
 use crate::constants::about_constants::APPLICATION_NAME;
-use crate::constants::action_constants::{
-    ACTION_ID_MATH_EVALUATION, CONTINUED_CALCULATION_EXAMPLE, REPLACED_CALCULATION_EXAMPLE,
-};
+use crate::constants::action_constants::ACTION_ID_MATH_EVALUATION;
 use crate::constants::theme_palette::{ACCENT_PRESETS, GLYPH_APPLICATION, RgbaColor};
 use crate::domain::action_identifier::ActionIdentifier;
 use crate::domain::ai_assistant::AiAssistant;
@@ -450,18 +448,11 @@ impl LayoutBuilder {
     fn add_calculation_row(&mut self, selected: ResultPlacement) {
         let text = self.text;
         let options = ResultPlacement::ALL.map(|placement| {
-            let name = match placement {
-                ResultPlacement::Replace => text.settings_replace_calculation,
-                ResultPlacement::Append => text.settings_continue_calculation,
-            };
+            let name = text.result_placement_name(placement);
             let command = SettingsCommand::SelectCalculationPlacement(placement);
             (name, placement == selected, command)
         });
-        let hint = match selected {
-            ResultPlacement::Replace => REPLACED_CALCULATION_EXAMPLE,
-            ResultPlacement::Append => CONTINUED_CALCULATION_EXAMPLE,
-        };
-        self.add_segments_row(text.settings_write_calculation, hint, options);
+        self.add_segments_row(text.settings_write_calculation, selected.example(), options);
     }
 
     fn add_currency_row(&mut self, preference: Option<Currency>, regional_currency: Currency) {

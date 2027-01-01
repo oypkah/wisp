@@ -7,6 +7,7 @@ use windows::core::PCWSTR;
 
 use crate::domain::measurement::Unit;
 use crate::domain::paste_button::PasteButton;
+use crate::domain::result_placement::ResultPlacement;
 
 /// Stands for the current shortcut in a translation.
 pub const SHORTCUT_PLACEHOLDER: &str = "{shortcut}";
@@ -241,6 +242,13 @@ impl UiText {
             None => self.settings_off,
             Some(PasteButton::Middle) => self.settings_middle_button,
             Some(PasteButton::Right) => self.settings_right_button,
+        }
+    }
+
+    pub const fn result_placement_name(&self, placement: ResultPlacement) -> &'static str {
+        match placement {
+            ResultPlacement::Replace => self.settings_replace_calculation,
+            ResultPlacement::Append => self.settings_continue_calculation,
         }
     }
 

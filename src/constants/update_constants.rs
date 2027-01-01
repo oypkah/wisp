@@ -26,7 +26,7 @@ pub const MAXIMUM_EXECUTABLE_LENGTH: usize = 32 * 1024 * 1024;
 
 /// The version whose news the welcome window shows once after an update. Stays the
 /// same for versions that only fix mistakes.
-pub const LATEST_NEWS_VERSION: ReleaseVersion = ReleaseVersion::new(0, 5, 0);
+pub const LATEST_NEWS_VERSION: ReleaseVersion = ReleaseVersion::new(0, 6, 0);
 
 /// Time after which using Wisp looks for updates again.
 pub const UPDATE_CHECK_INTERVAL: Duration = Duration::from_secs(24 * 60 * 60);

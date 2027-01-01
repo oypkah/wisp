@@ -3,6 +3,7 @@
 use crate::domain::ai_assistant::AiAssistant;
 use crate::domain::geometry::{LogicalPoint, LogicalRect};
 use crate::domain::paste_button::PasteButton;
+use crate::domain::result_placement::ResultPlacement;
 use crate::domain::web_button::WebSite;
 use crate::localization::ui_language::UiLanguage;
 use crate::rendering::form_controls::{
@@ -19,8 +20,8 @@ const BUTTON_WIDTH_DIP: f32 = 120.0;
 const BUTTON_GAP_DIP: f32 = 8.0;
 const BOTTOM_MARGIN_DIP: f32 = 18.0;
 const SETTING_HEIGHT_DIP: f32 = 66.0;
-/// Its choices are below the text instead of next to it.
-const PASTE_CARD_HEIGHT_DIP: f32 = 102.0;
+/// The choices are below the text instead of next to it.
+const CHOICE_CARD_HEIGHT_DIP: f32 = 102.0;
 const CARD_GAP_DIP: f32 = 8.0;
 const ASSISTANT_CARD_HEIGHT_DIP: f32 = 48.0;
 const CARD_PADDING_DIP: f32 = 12.0;
@@ -58,7 +59,7 @@ impl WelcomeStep {
 
     fn buttons_y_dip(self) -> f32 {
         match self {
-            Self::News => updates_card_bounds().bottom() + BOTTOM_MARGIN_DIP,
+            Self::News => calculation_card_bounds().bottom() + BOTTOM_MARGIN_DIP,
             _ => TOUR_BUTTONS_Y_DIP,
         }
     }
@@ -72,6 +73,7 @@ impl WelcomeStep {
 pub enum WelcomeCommand {
     ToggleCopyOnSelection,
     SelectPasteButton(Option<PasteButton>),
+    SelectCalculationPlacement(ResultPlacement),
     ToggleAutomaticUpdates,
     SelectAssistant(AiAssistant),
     ToggleSite(WebSite),
@@ -88,13 +90,19 @@ pub fn controls_of(
     let mut controls = Vec::new();
     if matches!(step, WelcomeStep::Personalize | WelcomeStep::News) {
         let places: [LogicalRect; PasteButton::CHOICES.len()] =
-            split_evenly(choice_area(paste_control_bounds()));
+            split_evenly(choice_area(choice_control_bounds(paste_card_bounds())));
         let choices = PasteButton::CHOICES.map(WelcomeCommand::SelectPasteButton);
         controls.push((WelcomeCommand::ToggleCopyOnSelection, copy_card_bounds()));
         controls.extend(choices.into_iter().zip(places));
-        controls.push((WelcomeCommand::ToggleAutomaticUpdates, updates_card_bounds()));
+    }
+    if step == WelcomeStep::News {
+        let places: [LogicalRect; ResultPlacement::ALL.len()] =
+            split_evenly(choice_area(choice_control_bounds(calculation_card_bounds())));
+        let placements = ResultPlacement::ALL.map(WelcomeCommand::SelectCalculationPlacement);
+        controls.extend(placements.into_iter().zip(places));
     }
     if step == WelcomeStep::Personalize {
+        controls.push((WelcomeCommand::ToggleAutomaticUpdates, updates_card_bounds()));
         let places: [LogicalRect; AiAssistant::ALL.len()] =
             split_evenly(choice_area(assistant_control_bounds()));
         let assistants = AiAssistant::ALL.map(WelcomeCommand::SelectAssistant);
@@ -158,12 +166,15 @@ fn copy_card_bounds() -> LogicalRect {
 }
 
 pub fn paste_card_bounds() -> LogicalRect {
-    card_below(copy_card_bounds(), PASTE_CARD_HEIGHT_DIP)
+    card_below(copy_card_bounds(), CHOICE_CARD_HEIGHT_DIP)
+}
+
+pub fn calculation_card_bounds() -> LogicalRect {
+    card_below(paste_card_bounds(), CHOICE_CARD_HEIGHT_DIP)
 }
 
 /// Along the lower edge of its card.
-pub fn paste_control_bounds() -> LogicalRect {
-    let card = paste_card_bounds();
+pub fn choice_control_bounds(card: LogicalRect) -> LogicalRect {
     LogicalRect::new(
         card.x + CARD_PADDING_DIP,
         card.bottom() - CARD_PADDING_DIP - CONTROL_HEIGHT_DIP,

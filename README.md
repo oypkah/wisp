@@ -101,7 +101,7 @@ https://crm.example.com/customers?number={text}
 Click the gear at the right end of the bar, or the Wisp icon next to the clock.
 
 - **Buttons.** Turn them on or off, drag them into the order you like, and [add your own](#your-own-buttons).
-- **Results.** Turn off the ones you do not need, and choose the currency for conversions.
+- **Results.** Turn off the ones you do not need, and choose the currency for conversions and whether a calculation stays in front of its result.
 - **AI assistant.** ChatGPT, Gemini, or Claude.
 - **Keyboard selection.** With a shortcut, automatically, or not at all.
 - **Theme.** Light, dark, or the same as Windows.

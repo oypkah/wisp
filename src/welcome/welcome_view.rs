@@ -11,6 +11,7 @@ use crate::constants::window_identifiers::PICTURE_PRACTICE_TEXT;
 use crate::domain::geometry::LogicalRect;
 use crate::domain::keyboard_shortcut::{KeyboardShortcut, ShortcutPurpose};
 use crate::domain::paste_button::PasteButton;
+use crate::domain::result_placement::ResultPlacement;
 use crate::domain::update_mode::UpdateMode;
 use crate::domain::web_button::WebSite;
 use crate::localization::ui_language::UiLanguage;
@@ -21,8 +22,8 @@ use crate::rendering::form_controls::{
 };
 use crate::settings::user_settings::UserSettings;
 use crate::welcome::welcome_layout::{
-    WelcomeCommand, WelcomeStep, assistant_card_bounds, assistant_control_bounds, controls_of,
-    paste_card_bounds, paste_control_bounds,
+    WelcomeCommand, WelcomeStep, assistant_card_bounds, assistant_control_bounds,
+    calculation_card_bounds, choice_control_bounds, controls_of, paste_card_bounds,
 };
 
 pub const HEADER_ICON_BOUNDS: LogicalRect = LogicalRect::new(24.0, 22.0, 36.0, 36.0);
@@ -95,7 +96,10 @@ impl WelcomeView {
                 draw_note(text.welcome_buttons_note, BUTTONS_NOTE_BOUNDS, colors.secondary_text);
                 draw_note(text.welcome_location, LOCATION_BOUNDS, colors.primary_text);
             }
-            WelcomeStep::News => draw_paste_card(canvas, settings.paste_button, text, colors),
+            WelcomeStep::News => {
+                draw_paste_card(canvas, settings.paste_button, text, colors);
+                draw_calculation_card(canvas, settings.calculation_placement, text, colors);
+            }
         }
         for (command, bounds) in controls_of(self.step, language) {
             self.draw_control(canvas, command, bounds, settings, text, colors);
@@ -159,6 +163,11 @@ impl WelcomeView {
             WelcomeCommand::SelectPasteButton(choice) => {
                 let is_selected = settings.paste_button == choice;
                 let name = text.paste_button_name(choice);
+                draw_choice(canvas, bounds, name, is_selected, is_hovered, colors);
+            }
+            WelcomeCommand::SelectCalculationPlacement(placement) => {
+                let is_selected = settings.calculation_placement == placement;
+                let name = text.result_placement_name(placement);
                 draw_choice(canvas, bounds, name, is_selected, is_hovered, colors);
             }
             WelcomeCommand::ToggleAutomaticUpdates => draw_switch(
@@ -285,8 +294,8 @@ fn switch_text_bounds(card: LogicalRect) -> (LogicalRect, LogicalRect) {
     setting_text_bounds(card, toggle_track_bounds(card).x - SETTING_TEXT_GAP_DIP)
 }
 
-fn paste_text_bounds() -> (LogicalRect, LogicalRect) {
-    let card = paste_card_bounds();
+/// The label and the line below it, which have the whole width.
+fn choice_text_bounds(card: LogicalRect) -> (LogicalRect, LogicalRect) {
     setting_text_bounds(card, card.right() - SETTING_PADDING_DIP)
 }
 
@@ -327,10 +336,30 @@ fn draw_paste_card(
     text: &UiText,
     colors: &ThemeColors,
 ) {
-    draw_card(canvas, paste_card_bounds(), colors);
     let hint = text.mouse_paste_hint(selected);
-    draw_setting_text(canvas, paste_text_bounds(), text.settings_mouse_paste, hint, colors);
-    draw_control_box(canvas, paste_control_bounds(), false, colors);
+    draw_choice_card(canvas, paste_card_bounds(), text.settings_mouse_paste, hint, colors);
+}
+
+fn draw_calculation_card(
+    canvas: &Direct2dCanvas<'_>,
+    selected: ResultPlacement,
+    text: &UiText,
+    colors: &ThemeColors,
+) {
+    let label = text.settings_write_calculation;
+    draw_choice_card(canvas, calculation_card_bounds(), label, selected.example(), colors);
+}
+
+fn draw_choice_card(
+    canvas: &Direct2dCanvas<'_>,
+    card: LogicalRect,
+    label: &str,
+    hint: &str,
+    colors: &ThemeColors,
+) {
+    draw_card(canvas, card, colors);
+    draw_setting_text(canvas, choice_text_bounds(card), label, hint, colors);
+    draw_control_box(canvas, choice_control_bounds(card), false, colors);
 }
 
 fn assistant_label_bounds() -> LogicalRect {
@@ -438,12 +467,14 @@ mod tests {
             let text = language.text();
             factories.set_text_locale(text.locale_name);
             let (label_bounds, hint_bounds) = switch_text_bounds(assistant_card_bounds());
-            let (paste_label_bounds, paste_hint_bounds) = paste_text_bounds();
+            let (paste_label_bounds, paste_hint_bounds) =
+                choice_text_bounds(paste_card_bounds());
             let mut lines = vec![
                 (text.welcome_practice_hint, PRACTICE_HINT_BOUNDS.width),
                 (text.welcome_practice_done, PRACTICE_HINT_BOUNDS.width),
                 (text.settings_copy_on_selection, label_bounds.width),
                 (text.settings_mouse_paste, paste_label_bounds.width),
+                (text.settings_write_calculation, paste_label_bounds.width),
                 (text.welcome_update_automatically, label_bounds.width),
                 (text.settings_assistant, assistant_label_bounds().width),
             ];
@@ -460,6 +491,9 @@ mod tests {
                         }
                         WelcomeCommand::SelectPasteButton(choice) => {
                             lines.push((text.paste_button_name(choice), bounds.width));
+                        }
+                        WelcomeCommand::SelectCalculationPlacement(placement) => {
+                            lines.push((text.result_placement_name(placement), bounds.width));
                         }
                         WelcomeCommand::ToggleSite(site) => {
                             lines.push((site.name(text), site_name_bounds(bounds).width));

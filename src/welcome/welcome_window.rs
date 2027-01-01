@@ -278,6 +278,9 @@ impl WelcomeWindow {
             WelcomeCommand::SelectPasteButton(button) => {
                 self.change_behavior(|settings| settings.paste_button = button);
             }
+            WelcomeCommand::SelectCalculationPlacement(placement) => {
+                self.store.update(|settings| settings.calculation_placement = placement);
+            }
             WelcomeCommand::ToggleAutomaticUpdates => self.change_behavior(|settings| {
                 let was_automatic = settings.updates == UpdateMode::Automatic;
                 settings.updates = UpdateMode::with_automatic_installation(!was_automatic);

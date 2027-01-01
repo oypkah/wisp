@@ -1,5 +1,9 @@
 //! Where the result of a calculation is written when the user clicks it.
 
+use crate::constants::action_constants::{
+    CONTINUED_CALCULATION_EXAMPLE, REPLACED_CALCULATION_EXAMPLE,
+};
+
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum ResultPlacement {
     /// Instead of the calculation.
@@ -11,6 +15,14 @@ pub enum ResultPlacement {
 
 impl ResultPlacement {
     pub const ALL: [Self; 2] = [Self::Replace, Self::Append];
+
+    /// Shown below the choice.
+    pub const fn example(self) -> &'static str {
+        match self {
+            Self::Replace => REPLACED_CALCULATION_EXAMPLE,
+            Self::Append => CONTINUED_CALCULATION_EXAMPLE,
+        }
+    }
 
     pub const fn storage_name(self) -> &'static str {
         match self {
