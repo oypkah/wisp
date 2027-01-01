@@ -505,6 +505,9 @@ impl SettingsWindow {
             SettingsCommand::SelectPasteButton(button) => {
                 self.change_behavior(|settings| settings.paste_button = button);
             }
+            SettingsCommand::SelectCalculationPlacement(placement) => {
+                self.services.store.update(|settings| settings.calculation_placement = placement);
+            }
             SettingsCommand::ToggleStartup => set_starts_with_windows(!starts_with_windows()),
             SettingsCommand::SelectKeyboardSelection(mode) => {
                 self.change_behavior(|settings| settings.keyboard_selection = mode);

@@ -16,6 +16,7 @@ pub mod measurement;
 pub mod paste_button;
 pub mod pending_copy_decision;
 pub mod regional_format;
+pub mod result_placement;
 pub mod selection_context;
 pub mod update_mode;
 pub mod url_encoding;

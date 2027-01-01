@@ -12,6 +12,7 @@ use crate::domain::ai_assistant::AiAssistant;
 use crate::domain::currency::Currency;
 use crate::domain::keyboard_selection::KeyboardSelectionMode;
 use crate::domain::paste_button::PasteButton;
+use crate::domain::result_placement::ResultPlacement;
 use crate::domain::keyboard_shortcut::{KeyboardShortcut, ShortcutAssignments, ShortcutPurpose};
 use crate::domain::update_mode::UpdateMode;
 use crate::domain::web_button::{WebButton, WebButtonTarget, WebSite};
@@ -40,6 +41,7 @@ const KEY_COPIES_SELECTION: &str = "copy_on_selection";
 const KEY_PASTE_BUTTON: &str = "paste_button";
 /// Written by versions that could only paste with the middle button.
 const KEY_PASTES_WITH_MIDDLE_BUTTON: &str = "middle_button_paste";
+const KEY_CALCULATION_PLACEMENT: &str = "calculation_result";
 const VALUE_FALSE: &str = "false";
 const KEY_ACTION_ORDER: &str = "action_order";
 const ACTION_ORDER_SEPARATOR: &str = ",";
@@ -105,6 +107,7 @@ pub struct UserSettings {
     pub copies_selection: bool,
     /// `None` when no mouse button pastes.
     pub paste_button: Option<PasteButton>,
+    pub calculation_placement: ResultPlacement,
     /// Identifiers in the order chosen by the user; empty for the default order.
     pub action_order: Vec<String>,
     disabled_actions: BTreeSet<String>,
@@ -156,6 +159,9 @@ impl UserSettings {
                 KEY_PASTES_WITH_MIDDLE_BUTTON if value == VALUE_TRUE => {
                     settings.paste_button = Some(PasteButton::Middle);
                 }
+                KEY_CALCULATION_PLACEMENT => {
+                    settings.calculation_placement = ResultPlacement::from_storage_name(value);
+                }
                 KEY_ACTION_ORDER => {
                     settings.action_order =
                         value.split(ACTION_ORDER_SEPARATOR).map(str::to_string).collect();
@@ -203,6 +209,7 @@ impl UserSettings {
             format!("{KEY_UPDATES}={}", self.updates.storage_name()),
             format!("{KEY_COPIES_SELECTION}={}", self.copies_selection),
             format!("{KEY_PASTE_BUTTON}={}", PasteButton::storage_name(self.paste_button)),
+            format!("{KEY_CALCULATION_PLACEMENT}={}", self.calculation_placement.storage_name()),
         ];
         if let Some(currency) = self.target_currency {
             lines.push(format!("{KEY_TARGET_CURRENCY}={currency}"));
@@ -382,6 +389,7 @@ mod tests {
             attempted_update: ReleaseVersion::parse("1.3.0"),
             copies_selection: true,
             paste_button: Some(PasteButton::Right),
+            calculation_placement: ResultPlacement::Append,
             action_order: vec!["copy_text".to_string(), "cut_text".to_string()],
             ..UserSettings::default()
         };

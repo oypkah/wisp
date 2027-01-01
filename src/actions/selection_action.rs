@@ -8,6 +8,7 @@ use crate::domain::ai_assistant::AiAssistant;
 use crate::domain::calendar_date::CalendarDate;
 use crate::domain::currency::Currency;
 use crate::domain::regional_format::RegionalFormat;
+use crate::domain::result_placement::ResultPlacement;
 use crate::domain::selection_context::{SelectionContext, SelectionEditability};
 use crate::exchange_rates::exchange_rate_provider::RateAvailability;
 use crate::localization::ui_text::UiText;
@@ -83,6 +84,7 @@ pub struct ActionEnvironment {
     pub text: &'static UiText,
     pub assistant: AiAssistant,
     pub region: RegionalFormat,
+    pub calculation_placement: ResultPlacement,
     pub today: CalendarDate,
     /// Amounts of money are converted into this one.
     pub target_currency: Currency,
@@ -96,6 +98,7 @@ impl ActionEnvironment {
             text,
             assistant: AiAssistant::default(),
             region: RegionalFormat::default(),
+            calculation_placement: ResultPlacement::default(),
             today: CalendarDate::from_days(0),
             target_currency: Currency::EURO,
             exchange_rates: RateAvailability::default(),

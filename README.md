@@ -65,6 +65,8 @@ Some text has an answer. Wisp shows it at the left end of the bar, and one click
 | An IBAN | Whether it has a typing mistake |
 | A web address, an e-mail address, coordinates, or a file path | A button that opens it, writes an e-mail, shows it on a map, or finds it in File Explorer |
 
+A calculation is replaced with its result. If you want to keep it, choose **After it** in the settings, and `100+25` becomes `100+25=125`.
+
 Wisp follows the region set in Windows, so in Germany `1.250` is a thousand and `5 km` stays as it is.
 
 ## Text selected with the keyboard

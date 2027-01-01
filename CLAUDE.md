@@ -57,6 +57,7 @@ cargo test -- --ignored                          # uses the real clipboard and d
 - Results always come first. Only the first one that applies is shown, in the order of `ActionRegistry::with_default_actions`. The user can turn them off but not move them, so only buttons are in `action_order`.
 - A result has to be certain. Text that could mean something else has none, such as `03/04/2027` without a regional order, `5 pounds`, a time in `CST`, or `09.00-18.00`, which is no subtraction.
 - `DecimalNumber` knows whether the result of a calculation is exact. A rounded one starts with `≈` instead of `=`.
+- `ResultPlacement` decides whether a click replaces a calculation or writes the result behind it. An equals sign that is already there is used.
 - `RegionalFormat` holds the formats set in Windows: separators, measurement system, order of dates, and currency. `NumberNotation` reads numbers and writes results in the notation of the selection.
 - `language_format.rs` lets Windows write weekdays, relative days, and names of currencies in the language of the interface.
 

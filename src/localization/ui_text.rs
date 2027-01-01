@@ -68,6 +68,8 @@ pub struct UiText {
     pub tooltip_copy_color: &'static str,
     pub tooltip_result_replace: &'static str,
     pub tooltip_result_copy: &'static str,
+    /// The result of a calculation is written behind it.
+    pub tooltip_result_append: &'static str,
     /// Contains `DATE_PLACEHOLDER`.
     pub tooltip_rate_date: &'static str,
     pub tooltip_iban_copy: &'static str,
@@ -179,6 +181,10 @@ pub struct UiText {
     pub settings_theme_light: &'static str,
     pub settings_theme_dark: &'static str,
     pub settings_accent: &'static str,
+    /// Asks where the result of a calculation is written. An example stands below it.
+    pub settings_write_calculation: &'static str,
+    pub settings_replace_calculation: &'static str,
+    pub settings_continue_calculation: &'static str,
     /// The name of the currency stands below it.
     pub settings_target_currency: &'static str,
     pub settings_language: &'static str,

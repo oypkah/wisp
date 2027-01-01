@@ -5,6 +5,9 @@ use std::borrow::Cow;
 use crate::actions::action_registry::ActionSummary;
 use crate::actions::selection_action::ActionPlacement;
 use crate::constants::about_constants::APPLICATION_NAME;
+use crate::constants::action_constants::{
+    ACTION_ID_MATH_EVALUATION, CONTINUED_CALCULATION_EXAMPLE, REPLACED_CALCULATION_EXAMPLE,
+};
 use crate::constants::theme_palette::{ACCENT_PRESETS, GLYPH_APPLICATION, RgbaColor};
 use crate::domain::action_identifier::ActionIdentifier;
 use crate::domain::ai_assistant::AiAssistant;
@@ -13,6 +16,7 @@ use crate::domain::geometry::{LogicalPoint, LogicalRect};
 use crate::domain::keyboard_selection::KeyboardSelectionMode;
 use crate::domain::paste_button::PasteButton;
 use crate::domain::keyboard_shortcut::ShortcutPurpose;
+use crate::domain::result_placement::ResultPlacement;
 use crate::domain::update_mode::UpdateMode;
 use crate::domain::web_button::WebButtonTarget;
 use crate::localization::ui_language::LanguagePreference;
@@ -67,6 +71,7 @@ pub enum SettingsCommand {
     SelectUpdates(UpdateMode),
     ToggleCopyOnSelection,
     SelectPasteButton(Option<PasteButton>),
+    SelectCalculationPlacement(ResultPlacement),
     SelectKeyboardSelection(KeyboardSelectionMode),
     RecordShortcut(ShortcutPurpose),
     SelectAssistant(AiAssistant),
@@ -436,7 +441,27 @@ impl LayoutBuilder {
             self.add_label_with_hint(row, Some(result.glyph), &result.label, result.hint);
         }
         self.cursor_y_dip += CARD_GAP_DIP;
+        if settings.is_action_enabled(ACTION_ID_MATH_EVALUATION) {
+            self.add_calculation_row(settings.calculation_placement);
+        }
         self.add_currency_row(settings.target_currency, regional_currency);
+    }
+
+    fn add_calculation_row(&mut self, selected: ResultPlacement) {
+        let text = self.text;
+        let options = ResultPlacement::ALL.map(|placement| {
+            let name = match placement {
+                ResultPlacement::Replace => text.settings_replace_calculation,
+                ResultPlacement::Append => text.settings_continue_calculation,
+            };
+            let command = SettingsCommand::SelectCalculationPlacement(placement);
+            (name, placement == selected, command)
+        });
+        let hint = match selected {
+            ResultPlacement::Replace => REPLACED_CALCULATION_EXAMPLE,
+            ResultPlacement::Append => CONTINUED_CALCULATION_EXAMPLE,
+        };
+        self.add_segments_row(text.settings_write_calculation, hint, options);
     }
 
     fn add_currency_row(&mut self, preference: Option<Currency>, regional_currency: Currency) {
@@ -908,6 +933,7 @@ mod tests {
             SettingsCommand::SelectUpdates(UpdateMode::Ask),
             SettingsCommand::ToggleCopyOnSelection,
             SettingsCommand::SelectPasteButton(Some(PasteButton::Right)),
+            SettingsCommand::SelectCalculationPlacement(ResultPlacement::Append),
             SettingsCommand::SelectKeyboardSelection(KeyboardSelectionMode::Automatic),
             SettingsCommand::RecordShortcut(ShortcutPurpose::ReadScreenText),
             SettingsCommand::RecordShortcut(ShortcutPurpose::OpenForSelection),

@@ -17,11 +17,13 @@ use crate::constants::date_constants::{
 use crate::constants::theme_palette::GLYPH_CALCULATOR;
 use crate::domain::action_identifier::ActionIdentifier;
 use crate::domain::decimal_number::DecimalNumber;
+use crate::domain::result_placement::ResultPlacement;
 use crate::domain::selection_context::SelectionContext;
 use crate::domain::written_number::{NumberNotation, NumberSeparators};
 use crate::localization::ui_text::UiText;
 
 const PERCENT_SIGN: char = '%';
+const EQUALS_SIGN: char = '=';
 const YEAR_DIGITS: usize = 4;
 const YEARS_PER_CENTURY: i64 = 100;
 /// Hours and minutes are often written with a point, as in `9.30`.
@@ -43,6 +45,30 @@ impl Calculation {
     fn result(&self) -> &str {
         let (Self::Exact(result) | Self::Rounded(result) | Self::Sum(result)) = self;
         result
+    }
+
+    /// Stands in front of the result.
+    const fn sign(&self) -> &'static str {
+        match self {
+            Self::Exact(_) | Self::Sum(_) => RESULT_LABEL_PREFIX,
+            Self::Rounded(_) => APPROXIMATE_RESULT_PREFIX,
+        }
+    }
+
+    /// The expression and its result, with spaces if the expression has them as well:
+    /// `100+25=125` and `100 + 25 = 125`. An equals sign of the user stays as it is.
+    fn append_to(&self, expression: &str) -> String {
+        let result = self.result();
+        if let Some(before_sign) = expression.strip_suffix(EQUALS_SIGN) {
+            let gap = if before_sign.ends_with(char::is_whitespace) { " " } else { "" };
+            return format!("{expression}{gap}{result}");
+        }
+        let sign = self.sign();
+        if expression.contains(char::is_whitespace) {
+            format!("{expression} {sign}{result}")
+        } else {
+            format!("{expression}{}{result}", sign.trim_end())
+        }
     }
 }
 
@@ -95,7 +121,7 @@ impl MathEvaluationAction {
         }
         let normalized: String = raw_input
             .trim()
-            .trim_end_matches('=')
+            .trim_end_matches(EQUALS_SIGN)
             .trim()
             .chars()
             .map(|ch| match ch {
@@ -105,7 +131,7 @@ impl MathEvaluationAction {
                 _ => ch,
             })
             .collect();
-        let is_explicit_calculation = raw_input.trim_end().ends_with('=');
+        let is_explicit_calculation = raw_input.trim_end().ends_with(EQUALS_SIGN);
         if normalized.is_empty()
             || normalized.contains(['\n', '\r'])
             || (!is_explicit_calculation && Self::looks_like_code_or_range(&normalized, separators))
@@ -258,12 +284,15 @@ impl SelectionAction for MathEvaluationAction {
         let text = environment.text;
         let calculation =
             Self::calculate(context.trimmed_text(), environment.region.separators)?;
-        let (display_label, tooltip) = match calculation {
-            Calculation::Exact(result) => {
-                (format!("{RESULT_LABEL_PREFIX}{result}"), environment.result_tooltip(context))
-            }
-            Calculation::Rounded(result) => {
-                (format!("{APPROXIMATE_RESULT_PREFIX}{result}"), environment.result_tooltip(context))
+        let (display_label, tooltip) = match &calculation {
+            Calculation::Exact(result) | Calculation::Rounded(result) => {
+                let tooltip = match environment.calculation_placement {
+                    ResultPlacement::Append if context.can_be_edited() => {
+                        text.tooltip_result_append
+                    }
+                    _ => environment.result_tooltip(context),
+                };
+                (format!("{}{result}", calculation.sign()), tooltip)
             }
             Calculation::Sum(result) => {
                 (format!("{}: {result}", text.label_sum), text.tooltip_result_copy)
@@ -278,13 +307,18 @@ impl SelectionAction for MathEvaluationAction {
     }
 
     fn execute(&self, context: &SelectionContext, environment: &ActionEnvironment) -> ActionEffect {
-        match Self::calculate(context.trimmed_text(), environment.region.separators) {
-            Some(Calculation::Exact(result) | Calculation::Rounded(result)) => {
-                ActionEffect::replace_or_copy(context, &result)
-            }
+        let expression = context.trimmed_text();
+        let Some(calculation) = Self::calculate(expression, environment.region.separators) else {
+            return ActionEffect::None;
+        };
+        match (&calculation, environment.calculation_placement) {
             // A total belongs below the numbers, not in their place.
-            Some(Calculation::Sum(result)) => ActionEffect::CopyText(result),
-            None => ActionEffect::None,
+            (Calculation::Sum(result), _) => ActionEffect::CopyText(result.clone()),
+            // What is copied is only the result, because the calculation stays anyway.
+            (_, ResultPlacement::Append) if context.can_be_edited() => {
+                ActionEffect::replace_or_copy(context, &calculation.append_to(expression))
+            }
+            _ => ActionEffect::replace_or_copy(context, calculation.result()),
         }
     }
 }
@@ -465,6 +499,9 @@ impl<'a> ArithmeticParser<'a> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::domain::geometry::PhysicalPoint;
+    use crate::domain::selection_context::SelectionEditability;
+    use crate::localization::english::ENGLISH;
 
     #[test]
     fn numbers_on_separate_lines_are_not_a_calculation() {
@@ -496,6 +533,41 @@ mod tests {
 
     fn english(expression: &str) -> Option<String> {
         evaluate(expression, '.').map(|calculation| calculation.result().to_string())
+    }
+
+    fn click(text: &str, editability: SelectionEditability) -> ActionEffect {
+        let context = SelectionContext::try_new(text.to_string(), PhysicalPoint::new(0, 0))
+            .expect("a selection")
+            .with_editability(editability);
+        let environment = ActionEnvironment {
+            calculation_placement: ResultPlacement::Append,
+            ..ActionEnvironment::with_text(&ENGLISH)
+        };
+        MathEvaluationAction.execute(&context, &environment)
+    }
+
+    #[test]
+    fn the_result_can_be_written_behind_the_calculation() {
+        for (text, written) in [
+            ("100+25", "100+25=125"),
+            ("100+25=", "100+25=125"),
+            ("100 + 25", "100 + 25 = 125"),
+            ("100 + 25 =", "100 + 25 = 125"),
+            ("100 + 25=", "100 + 25=125"),
+            (" 100+25 ", " 100+25=125 "),
+            ("100/7", "100/7≈14.2857"),
+            ("100/7=", "100/7=14.2857"),
+        ] {
+            let expected = ActionEffect::ReplaceSelection(written.to_string());
+            assert_eq!(click(text, SelectionEditability::Editable), expected, "{text}");
+        }
+    }
+
+    #[test]
+    fn only_the_result_is_copied_where_typing_is_impossible() {
+        let copied = ActionEffect::CopyText("125".to_string());
+        assert_eq!(click("100+25", SelectionEditability::ReadOnly), copied);
+        assert_eq!(click("100\n25", SelectionEditability::Editable), copied);
     }
 
     #[test]

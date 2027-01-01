@@ -4,6 +4,9 @@ use windows::core::{PCWSTR, w};
 
 use crate::domain::action_identifier::ActionIdentifier;
 
+/// Shown in the settings for each place where a result can be written.
+pub const REPLACED_CALCULATION_EXAMPLE: &str = "100+25 → 125";
+pub const CONTINUED_CALCULATION_EXAMPLE: &str = "100+25 → 100+25=125";
 pub const ACTION_ID_MATH_EVALUATION: ActionIdentifier = ActionIdentifier::BuiltIn("math_evaluation");
 pub const ACTION_ID_COLOR_PREVIEW: ActionIdentifier = ActionIdentifier::BuiltIn("color_preview");
 pub const ACTION_ID_OPEN_TARGET: ActionIdentifier = ActionIdentifier::BuiltIn("open_target");

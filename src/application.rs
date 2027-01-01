@@ -333,6 +333,7 @@ impl ApplicationController {
             text: resolve_ui_text(settings.language),
             assistant: settings.assistant,
             region,
+            calculation_placement: settings.calculation_placement,
             today,
             target_currency: settings.target_currency.unwrap_or(region.currency),
             exchange_rates: self.exchange_rate_provider.availability(today),
