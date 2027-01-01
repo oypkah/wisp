@@ -22,8 +22,8 @@ use crate::domain::geometry::{PhysicalPoint, PhysicalRect};
 use crate::domain::selection_context::{SelectionContext, SelectionEditability};
 use crate::platform::deferred_clipboard_text::DeferredClipboardText;
 use crate::platform::display_environment::{
-    accepts_editing_shortcuts, query_keyboard_anchor, resolve_copy_shortcut_target_class,
-    window_at,
+    accepts_editing_shortcuts, has_text_cursor, query_keyboard_anchor,
+    resolve_copy_shortcut_target_class, window_at,
 };
 use crate::platform::keyboard_selection_detector::KeyboardSelectionDetector;
 use crate::platform::mouse_input::{click_at, double_click_time};
@@ -360,14 +360,28 @@ fn read_selection(
         }
     };
 
-    // Terminals and Explorer never receive editing shortcuts.
-    let editability = if resolve_copy_shortcut_target_class(source_window).is_some() {
-        captured.editability
-    } else {
-        SelectionEditability::ReadOnly
-    };
+    let editability = resolve_editability(captured.editability, source_window, request.gesture);
     let context = SelectionContext::try_new(captured.text, anchor_point)?;
     Some((context.with_editability(editability), captured.visible_areas, target_window_handle))
+}
+
+/// The reader of the text does not always learn whether it can be edited.
+fn resolve_editability(
+    reported: SelectionEditability,
+    source_window: HWND,
+    gesture: SelectionGesture,
+) -> SelectionEditability {
+    // Terminals and Explorer never receive editing shortcuts.
+    if resolve_copy_shortcut_target_class(source_window).is_none() {
+        return SelectionEditability::ReadOnly;
+    }
+    let editability = match reported {
+        SelectionEditability::Unknown => {
+            UiAutomationSelectionReader::query_selection_editability(gesture)
+        }
+        SelectionEditability::Editable | SelectionEditability::ReadOnly => reported,
+    };
+    if has_text_cursor(source_window) { editability } else { editability.without_text_cursor() }
 }
 
 /// Asks again after a moment if there is no selection or only the previous one, and

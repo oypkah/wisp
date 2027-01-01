@@ -120,6 +120,7 @@ To add a result or a built-in button, implement `SelectionAction` in `src/action
 - The settings and the welcome window post `WM_APP_BEHAVIOR_CHANGED` after a change that concerns the hooks, the shortcuts, or updates.
 - The user's clipboard must survive every operation. If it cannot be backed up, the copy shortcut is not sent. If a slow application copies only after the selection has been given up, `LateClipboardCopy` puts the contents back, unless the user has copied something in the meantime. `protect_copied_text` tells it about text that Wisp itself has copied for the user.
 - Editing shortcuts are never sent to terminals or File Explorer (`CLIPBOARD_FALLBACK_BLOCKED_WINDOW_CLASSES`). Chromium windows get `Ctrl+Insert` instead of `Ctrl+C`, which could interrupt an embedded terminal.
+- Cutting, pasting, and replacing are offered only for editable text. If an application does not say whether it is (`SelectionEditability::Unknown`), it has to show a text cursor of Windows, as Notepad++ does.
 - Replacing goes through the clipboard and `Ctrl+V`, because `ValuePattern.SetValue` in UI Automation replaces the whole field instead of the selection. `DeferredClipboardText` puts the user's clipboard back only after the application has read the text.
 - Settings live in `%APPDATA%\Wisp\settings.ini`; "start with Windows" lives only in the registry. Wisp turns it on once per user and notes that in the settings file.
 

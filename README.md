@@ -31,7 +31,7 @@ Wisp opens a small frosted-glass bar above the text you select. It shows what it
 | **Calculate**<br>Select a calculation and replace it with the result.<br><br>![Two calculations in a note are replaced with their results](assets/readme/calculate.gif) | **Change case**<br>Switch between UPPERCASE and Title Case.<br><br>![A sentence is turned into capitals](assets/readme/case.gif) |
 | **Remove extra spaces**<br>Clean up text copied from a PDF or a web page.<br><br>![Extra spaces disappear from a sentence](assets/readme/tidy.gif) | **Preview colors**<br>See a color code and copy it in the other notation.<br><br>![The bar shows the selected color codes](assets/readme/color.gif) |
 
-If the text cannot be edited, the result is copied instead. There are buttons for these as well:
+If the text cannot be edited, or Wisp cannot tell, the result is copied instead. There are buttons for these as well:
 
 | Button | When it appears |
 | --- | --- |

@@ -23,6 +23,7 @@ use crate::constants::keyboard_selection_constants::{
 use crate::constants::layout_metrics::{
     CLIPBOARD_COPY_MAX_ATTEMPTS, CLIPBOARD_COPY_POLL_INTERVAL_MS,
 };
+use crate::domain::selection_context::SelectionEditability;
 use crate::platform::display_environment::resolve_copy_shortcut_target_class;
 use crate::platform::late_clipboard_copy::LateClipboardCopy;
 use crate::platform::system_clipboard::{
@@ -32,7 +33,6 @@ use crate::platform::system_clipboard::{
 };
 use crate::platform::wake_signal::WakeSignal;
 use crate::selection::selection_reader::{CapturedSelection, SelectionGesture, SelectionReader};
-use crate::selection::ui_automation_reader::UiAutomationSelectionReader;
 
 #[derive(Default)]
 pub struct ClipboardFallbackReader {
@@ -125,7 +125,7 @@ impl SelectionReader for ClipboardFallbackReader {
 
         captured_text.map(|text| CapturedSelection {
             text,
-            editability: UiAutomationSelectionReader::query_selection_editability(gesture),
+            editability: SelectionEditability::Unknown,
             visible_areas: None,
         })
     }

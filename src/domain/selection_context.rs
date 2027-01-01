@@ -8,9 +8,20 @@ use crate::domain::geometry::PhysicalPoint;
 pub enum SelectionEditability {
     Editable,
     ReadOnly,
-    /// The source application does not say.
+    /// The source application does not say. The bar only offers changes then if the
+    /// application shows a text cursor.
     #[default]
     Unknown,
+}
+
+impl SelectionEditability {
+    /// Without a text cursor, nobody could type there.
+    pub fn without_text_cursor(self) -> Self {
+        match self {
+            Self::Unknown => Self::ReadOnly,
+            Self::Editable | Self::ReadOnly => self,
+        }
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -96,6 +107,14 @@ impl SelectionContext {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn text_is_not_editable_without_any_sign_of_it() {
+        let without_cursor = SelectionEditability::without_text_cursor;
+        assert_eq!(without_cursor(SelectionEditability::Unknown), SelectionEditability::ReadOnly);
+        // Many applications draw a text cursor of their own.
+        assert_eq!(without_cursor(SelectionEditability::Editable), SelectionEditability::Editable);
+    }
 
     #[test]
     fn empty_or_whitespace_only_selections_are_rejected() {

@@ -114,6 +114,12 @@ fn find_visible_area(areas: &[PhysicalRect], window_bounds: PhysicalRect) -> Opt
         .find(|area| area.width() > 0 && area.height() > 0)
 }
 
+/// Whether typing is possible in the window, as far as Windows knows. Applications that
+/// draw a text cursor of their own have none.
+pub fn has_text_cursor(window: HWND) -> bool {
+    query_caret_bounds(window).is_some()
+}
+
 /// `None` in applications that draw a text cursor of their own.
 fn query_caret_bounds(window: HWND) -> Option<PhysicalRect> {
     let mut thread_info = GUITHREADINFO {
