@@ -1,8 +1,9 @@
 //! Low-level mouse hook (`WH_MOUSE_LL`) detecting text-selection gestures.
 //!
 //! Designed for zero steady-state overhead: the hook callback performs only
-//! atomic integer reads/writes and posts asynchronous `WM_APP_*` messages to
-//! the overlay window without blocking Windows' input pipeline.
+//! atomic integer reads/writes and a few quick queries of Windows, and posts
+//! asynchronous `WM_APP_*` messages to the overlay window without blocking
+//! Windows' input pipeline.
 //!
 //! `LowLevelHook` runs it on its own thread.
 
@@ -11,7 +12,7 @@ use std::time::Duration;
 
 use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, WPARAM};
 use windows::Win32::System::SystemInformation::GetTickCount64;
-use windows::Win32::UI::Input::KeyboardAndMouse::GetDoubleClickTime;
+use windows::Win32::UI::Input::KeyboardAndMouse::{GetDoubleClickTime, VK_SHIFT};
 use windows::Win32::UI::WindowsAndMessaging::{
     CallNextHookEx, MSLLHOOKSTRUCT, PostMessageW, WH_MOUSE_LL, WM_LBUTTONDOWN, WM_LBUTTONUP,
     WM_MBUTTONDOWN, WM_MBUTTONUP, WM_MOUSEHWHEEL, WM_MOUSEWHEEL, WM_RBUTTONDOWN, WindowFromPoint,
@@ -25,6 +26,8 @@ use crate::constants::window_identifiers::{
     WM_APP_DISMISS_OVERLAY, WM_APP_MIDDLE_BUTTON_PRESSED, WM_APP_SELECTION_GESTURE,
 };
 use crate::domain::geometry::{PhysicalPoint, PhysicalRect};
+use crate::platform::display_environment::is_text_ibeam_cursor_active;
+use crate::platform::keyboard_state::is_key_held;
 use crate::platform::low_level_hook::LowLevelHook;
 use crate::platform::middle_button_press::MiddleButtonPress;
 use crate::platform::mouse_input::OWN_INPUT_MARKER;
@@ -42,6 +45,7 @@ static BUTTON_DOWN_ACTIVE: AtomicBool = AtomicBool::new(false);
 static BUTTON_DOWN_X_PX: AtomicI32 = AtomicI32::new(0);
 static BUTTON_DOWN_Y_PX: AtomicI32 = AtomicI32::new(0);
 static BUTTON_DOWN_TIMESTAMP_MS: AtomicU64 = AtomicU64::new(0);
+static BUTTON_DOWN_ON_TEXT: AtomicBool = AtomicBool::new(false);
 
 /// The last press of the left button anywhere, also when Wisp has sent it.
 static LATEST_PRESS_X_PX: AtomicI32 = AtomicI32::new(0);
@@ -60,6 +64,7 @@ static LATEST_GESTURE_START_X_PX: AtomicI32 = AtomicI32::new(0);
 static LATEST_GESTURE_START_Y_PX: AtomicI32 = AtomicI32::new(0);
 static LATEST_GESTURE_CURSOR_X_PX: AtomicI32 = AtomicI32::new(0);
 static LATEST_GESTURE_CURSOR_Y_PX: AtomicI32 = AtomicI32::new(0);
+static LATEST_GESTURE_ON_TEXT: AtomicBool = AtomicBool::new(false);
 static LATEST_GESTURE_SOURCE_HWND: AtomicIsize = AtomicIsize::new(0);
 
 /// Tells Windows that the application must not get the event.
@@ -69,6 +74,8 @@ pub struct GestureSnapshot {
     /// Where the mouse button was pressed.
     pub start_point: PhysicalPoint,
     pub cursor_point: PhysicalPoint,
+    /// Whether the mouse cursor pointed to text at the start or at the end.
+    pub is_on_text: bool,
     pub source_window_handle: isize,
 }
 
@@ -136,6 +143,7 @@ impl MouseSelectionDetector {
                 LATEST_GESTURE_CURSOR_X_PX.load(Ordering::Acquire),
                 LATEST_GESTURE_CURSOR_Y_PX.load(Ordering::Acquire),
             ),
+            is_on_text: LATEST_GESTURE_ON_TEXT.load(Ordering::Acquire),
             source_window_handle: LATEST_GESTURE_SOURCE_HWND.load(Ordering::Acquire),
         }
     }
@@ -179,6 +187,7 @@ unsafe extern "system" fn low_level_mouse_procedure(
         let mouse_event = unsafe { &*(lparam.0 as *const MSLLHOOKSTRUCT) };
         let cursor_point = PhysicalPoint::new(mouse_event.pt.x, mouse_event.pt.y);
         let message_id = wparam.0 as u32;
+        MiddleButtonPress::notice_typing(cursor_point, mouse_event.time);
         if message_id == WM_LBUTTONDOWN {
             LATEST_PRESS_X_PX.store(cursor_point.x, Ordering::Release);
             LATEST_PRESS_Y_PX.store(cursor_point.y, Ordering::Release);
@@ -202,6 +211,8 @@ unsafe extern "system" fn low_level_mouse_procedure(
                         BUTTON_DOWN_X_PX.store(cursor_point.x, Ordering::Release);
                         BUTTON_DOWN_Y_PX.store(cursor_point.y, Ordering::Release);
                         BUTTON_DOWN_TIMESTAMP_MS.store(now_ms, Ordering::Release);
+                        BUTTON_DOWN_ON_TEXT
+                            .store(is_text_ibeam_cursor_active(), Ordering::Release);
                         BUTTON_DOWN_ACTIVE.store(true, Ordering::Release);
                     }
                 }
@@ -261,7 +272,10 @@ unsafe extern "system" fn low_level_mouse_procedure(
                     false
                 };
 
-                is_selection_gesture = is_drag_selection || is_multi_click_selection;
+                let is_extended_selection = is_key_held(u32::from(VK_SHIFT.0));
+
+                is_selection_gesture =
+                    is_drag_selection || is_multi_click_selection || is_extended_selection;
                 if is_selection_gesture {
                     let source_window = unsafe { WindowFromPoint(mouse_event.pt) };
                     let overlay_raw = TARGET_OVERLAY_HWND.load(Ordering::Acquire);
@@ -270,6 +284,11 @@ unsafe extern "system" fn low_level_mouse_procedure(
                         LATEST_GESTURE_START_Y_PX.store(down_point.y, Ordering::Release);
                         LATEST_GESTURE_CURSOR_X_PX.store(cursor_point.x, Ordering::Release);
                         LATEST_GESTURE_CURSOR_Y_PX.store(cursor_point.y, Ordering::Release);
+                        LATEST_GESTURE_ON_TEXT.store(
+                            BUTTON_DOWN_ON_TEXT.load(Ordering::Acquire)
+                                || is_text_ibeam_cursor_active(),
+                            Ordering::Release,
+                        );
                         LATEST_GESTURE_SOURCE_HWND
                             .store(source_window.0 as isize, Ordering::Release);
                         post_to_overlay(WM_APP_SELECTION_GESTURE);

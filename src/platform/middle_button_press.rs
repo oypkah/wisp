@@ -4,17 +4,23 @@
 //! mouse hook must not wait for an answer. So the hook holds the press back, and
 //! the application gets it a moment later unless Wisp keeps it.
 
-use std::sync::atomic::{AtomicBool, AtomicI32, AtomicU8, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicI32, AtomicU8, AtomicU32, Ordering};
 
+use crate::constants::layout_metrics::MINIMUM_DRAG_DISTANCE_PHYSICAL_PX;
 use crate::domain::geometry::PhysicalPoint;
 use crate::platform::display_environment::is_text_ibeam_cursor_active;
-use crate::platform::keyboard_state::held_modifiers;
+use crate::platform::keyboard_state::{held_modifiers, latest_input_time_ms};
 use crate::platform::mouse_input::{ButtonEvent, send_middle_button};
 
 static IS_PASTING_ENABLED: AtomicBool = AtomicBool::new(false);
 static CURRENT_PRESS: PressState = PressState::new();
 static PRESS_X_PX: AtomicI32 = AtomicI32::new(0);
 static PRESS_Y_PX: AtomicI32 = AtomicI32::new(0);
+
+static LATEST_MOUSE_EVENT_TIME_MS: AtomicU32 = AtomicU32::new(0);
+/// Where the mouse was when a key was last pressed.
+static TYPING_X_PX: AtomicI32 = AtomicI32::new(i32::MIN);
+static TYPING_Y_PX: AtomicI32 = AtomicI32::new(i32::MIN);
 
 pub struct MiddleButtonPress;
 
@@ -23,12 +29,24 @@ impl MiddleButtonPress {
         IS_PASTING_ENABLED.store(is_enabled, Ordering::Release);
     }
 
+    /// Called by the mouse hook before every event, while the latest input is still the
+    /// one before it. If that was not the previous mouse event, it was a key.
+    pub fn notice_typing(point: PhysicalPoint, event_time_ms: u32) {
+        let previous_event_time_ms =
+            LATEST_MOUSE_EVENT_TIME_MS.swap(event_time_ms, Ordering::AcqRel);
+        if is_later(latest_input_time_ms(), previous_event_time_ms) {
+            TYPING_X_PX.store(point.x, Ordering::Release);
+            TYPING_Y_PX.store(point.y, Ordering::Release);
+        }
+    }
+
     /// Called by the mouse hook. Returns whether the press is held back, and only
-    /// does so where the mouse cursor already points to text.
+    /// does so where the mouse cursor points to text. Many applications hide it while
+    /// the user is typing, each in its own way, until the mouse has moved.
     pub fn hold_back(point: PhysicalPoint) -> bool {
         let can_paste = IS_PASTING_ENABLED.load(Ordering::Acquire)
             && held_modifiers() == Default::default()
-            && is_text_ibeam_cursor_active();
+            && (is_text_ibeam_cursor_active() || is_typing_position(point));
         if can_paste {
             PRESS_X_PX.store(point.x, Ordering::Release);
             PRESS_Y_PX.store(point.y, Ordering::Release);
@@ -65,6 +83,19 @@ impl MiddleButtonPress {
             }
         }
     }
+}
+
+fn is_typing_position(point: PhysicalPoint) -> bool {
+    let distance_to = |coordinate: i32, typing_coordinate: &AtomicI32| {
+        coordinate.abs_diff(typing_coordinate.load(Ordering::Acquire))
+    };
+    distance_to(point.x, &TYPING_X_PX).max(distance_to(point.y, &TYPING_Y_PX))
+        <= MINIMUM_DRAG_DISTANCE_PHYSICAL_PX.unsigned_abs()
+}
+
+/// The clock of Windows starts again at zero after seven weeks.
+const fn is_later(time_ms: u32, earlier_time_ms: u32) -> bool {
+    time_ms.wrapping_sub(earlier_time_ms).cast_signed() > 0
 }
 
 const NOT_PRESSED: u8 = 0;
@@ -138,6 +169,15 @@ impl PressState {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn times_are_compared_across_the_restart_of_the_clock() {
+        assert!(is_later(20, 10));
+        assert!(!is_later(10, 10));
+        assert!(!is_later(10, 20));
+        assert!(is_later(5, u32::MAX - 5));
+        assert!(!is_later(u32::MAX - 5, 5));
+    }
 
     #[test]
     fn a_kept_click_never_reaches_the_application() {

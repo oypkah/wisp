@@ -26,16 +26,16 @@ cargo test -- --ignored                          # uses the real clipboard and d
 
 ### From selection to edit
 
-1. `MouseSelectionDetector` runs a low-level mouse hook on its own thread, because Windows delivers every mouse event through it. The hook only touches atomics and posts `WM_APP_*` messages.
+1. `MouseSelectionDetector` runs a low-level mouse hook on its own thread, because Windows delivers every mouse event through it. The hook only asks Windows for the cursor and the time of the last input, touches atomics, and posts `WM_APP_*` messages.
 2. The controller drops the gesture when Wisp is paused, or when the application is fullscreen or excluded in the settings.
-3. `SelectionWorker`, a background thread with its own COM apartment, reads the text through a chain of `SelectionReader`s: UI Automation first, then a simulated copy with the clipboard restored afterwards. It also records whether the text can be edited (`SelectionEditability`) and which window was active.
+3. `SelectionWorker`, a background thread with its own COM apartment, reads the text through a chain of `SelectionReader`s: UI Automation first, then a simulated copy with the clipboard restored afterwards. Applications report a selection late or without its last letters, so `read_until_new` asks again until it no longer changes. The worker also records whether the text can be edited (`SelectionEditability`) and which window was active.
 4. `ActionRegistry` evaluates the enabled `SelectionAction`s against the `SelectionContext` and the `ActionEnvironment`, and the pill opens. `OverlayDismissalWatcher` holds the keyboard and window hooks only while it is visible.
 5. A clicked action returns an `ActionEffect` and never touches another application itself. The pill closes first; then copying and opening run on the UI thread, while cutting, pasting, and replacing run on `SelectionWorker`, and only if the recorded window is still active.
 
 ### Copying and pasting with the mouse
 
 - "Copy when selecting" writes the clipboard on `SelectionWorker`, because the UI thread could come between a simulated copy and the restored contents of the next selection. `SelectionContext::is_copied` then turns the copy button into a check mark, which still copies when clicked.
-- For pasting with the middle button, the hook holds back a press where the mouse cursor points to text, since only UI Automation knows whether there is a text field. `MiddleButtonPress` keeps the press until `SelectionWorker` has decided, and otherwise passes it on together with its release.
+- For pasting with the middle button, the hook holds back a press where the mouse cursor points to text or has not moved since the user was typing, because applications hide it then. It has to wait, since only UI Automation knows whether there is a text field. `MiddleButtonPress` keeps the press until `SelectionWorker` has decided, and otherwise passes it on together with its release.
 - `is_text_field_at` has to correct two answers: Firefox calls its whole window read-only the first time it is asked, and Visual Studio reports the frame around its editor instead of the editor.
 - Mouse events that Wisp sends carry `OWN_INPUT_MARKER`, so the hook does not take them for gestures.
 - Before Wisp clicks into the text field, it waits until the click cannot count as the second one of a double-click, which would select a word that the pasted text replaces.
@@ -114,7 +114,7 @@ To add a result or a built-in button, implement `SelectionAction` in `src/action
 - Wisp ignores selections in its own windows. The practice text field of `WelcomeWindow` is the only exception. Its second practice text is part of a picture and needs the shortcut.
 - `WelcomeWindow` leads new users through `WelcomeStep::TOUR` and shows everybody else `WelcomeStep::News` once after an update. That happens for each new value of `LATEST_NEWS_VERSION`, which stays the same for versions that only fix mistakes.
 - The settings and the welcome window post `WM_APP_BEHAVIOR_CHANGED` after a change that concerns the hooks, the shortcuts, or updates.
-- The user's clipboard must survive every operation. If it cannot be backed up, the copy shortcut is not sent. If a slow application copies only after the selection has been given up, `LateClipboardCopy` puts the contents back, unless the user has copied something in the meantime.
+- The user's clipboard must survive every operation. If it cannot be backed up, the copy shortcut is not sent. If a slow application copies only after the selection has been given up, `LateClipboardCopy` puts the contents back, unless the user has copied something in the meantime. `protect_copied_text` tells it about text that Wisp itself has copied for the user.
 - Editing shortcuts are never sent to terminals or File Explorer (`CLIPBOARD_FALLBACK_BLOCKED_WINDOW_CLASSES`). Chromium windows get `Ctrl+Insert` instead of `Ctrl+C`, which could interrupt an embedded terminal.
 - Replacing goes through the clipboard and `Ctrl+V`, because `ValuePattern.SetValue` in UI Automation replaces the whole field instead of the selection. `DeferredClipboardText` puts the user's clipboard back only after the application has read the text.
 - Settings live in `%APPDATA%\Wisp\settings.ini`; "start with Windows" lives only in the registry. Wisp turns it on once per user and notes that in the settings file.

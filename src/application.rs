@@ -336,6 +336,7 @@ impl ApplicationController {
             gesture: SelectionGesture::Mouse {
                 start_point: snapshot.start_point,
                 cursor_point: snapshot.cursor_point,
+                is_on_text: snapshot.is_on_text,
             },
             copies_text: self.settings_store.current().copies_selection,
         });

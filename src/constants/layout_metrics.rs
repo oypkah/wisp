@@ -37,6 +37,13 @@ pub const MINIMUM_DRAG_DISTANCE_PHYSICAL_PX: i32 = 6;
 pub const MAXIMUM_CLICK_HOLD_FOR_DOUBLE_CLICK_MS: u64 = 500;
 /// How far beside the selected text a gesture still counts as touching it.
 pub const SELECTION_TOUCH_TOLERANCE_PHYSICAL_PX: i32 = 8;
+/// How long Wisp waits before it asks again, because some applications report a new
+/// selection only a moment after the mouse button has been released.
+pub const SELECTION_RETRY_DELAYS_MS: [u64; 3] = [40, 80, 160];
+/// A selection counts as complete when it has not changed for this long. Firefox still
+/// reports it without the last letters right after the mouse button has been released.
+pub const SELECTION_SETTLE_DELAY_MS: u64 = 30;
+pub const SELECTION_SETTLE_MAX_ATTEMPTS: usize = 5;
 /// Chromium only starts describing its contents when it is asked for the first
 /// time, so the first answer has no text.
 pub const FOCUSED_ELEMENT_MAX_ATTEMPTS: usize = 2;
@@ -69,7 +76,7 @@ pub const PASTE_SETTLE_DELAY_MS: u64 = 200;
 /// How long the paste shortcut gets to arrive when something else, such as a
 /// clipboard manager, has read the text first.
 pub const PASTE_START_DELAY_AFTER_UNKNOWN_READER_MS: u64 = 500;
-pub const CLIPBOARD_OPEN_MAX_ATTEMPTS: usize = 6;
+pub const CLIPBOARD_OPEN_MAX_ATTEMPTS: usize = 30;
 /// Putting the user's own contents back is worth a longer wait.
 pub const CLIPBOARD_RESTORE_MAX_ATTEMPTS: usize = 100;
 pub const CLIPBOARD_OPEN_RETRY_INTERVAL_MS: u64 = 10;

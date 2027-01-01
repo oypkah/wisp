@@ -51,6 +51,16 @@ impl LateClipboardCopy {
         self.expected_copies
     }
 
+    /// Wisp has copied `text` for the user, so a late copy must not replace it, and the
+    /// contents from before must not come back.
+    pub fn protect_text(self, text: &str) -> Self {
+        Self {
+            previous_contents: ClipboardSnapshot::of_text(text),
+            sequence_number: current_clipboard_sequence_number(),
+            ..self
+        }
+    }
+
     /// Blocks until every copy has arrived, for a limited time. Returns itself if
     /// `interruption` was set first. Windows wakes the thread, so waiting uses no CPU.
     pub fn wait(self, interruption: WakeSignal) -> Option<Self> {
@@ -168,5 +178,29 @@ mod tests {
 
         assert!(was_interrupted && is_finished && has_ended);
         assert_eq!(text.as_deref(), Some("previous"));
+    }
+
+    /// Overwrites the real clipboard, so it only runs on request:
+    /// `cargo test -- --ignored`
+    #[test]
+    #[ignore = "uses the real system clipboard"]
+    fn text_that_wisp_has_copied_in_the_meantime_stays() {
+        let user_contents = ClipboardSnapshot::capture().expect("clipboard can be backed up");
+        assert!(write_clipboard_unicode_text("previous"));
+        let previous_contents = ClipboardSnapshot::capture().expect("text can be backed up");
+        let expected =
+            LateClipboardCopy::expect(previous_contents, current_clipboard_sequence_number(), 1);
+
+        assert!(write_clipboard_unicode_text("selected"));
+        let expected = expected.protect_text("selected").put_back_if_replaced();
+        let text_without_late_copy = read_clipboard_unicode_text();
+        assert!(write_clipboard_unicode_text("late"));
+        let is_finished = expected.and_then(LateClipboardCopy::put_back_if_replaced).is_none();
+        let text_after_late_copy = read_clipboard_unicode_text();
+        user_contents.restore();
+
+        assert!(is_finished);
+        assert_eq!(text_without_late_copy.as_deref(), Some("selected"));
+        assert_eq!(text_after_late_copy.as_deref(), Some("selected"));
     }
 }

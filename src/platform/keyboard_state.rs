@@ -1,7 +1,7 @@
-//! Which keys are held down right now.
+//! Which keys are held down right now, and when something was last pressed.
 
 use windows::Win32::UI::Input::KeyboardAndMouse::{
-    GetAsyncKeyState, VIRTUAL_KEY, VK_CONTROL, VK_LCONTROL, VK_LMENU, VK_LSHIFT, VK_LWIN, VK_MENU,
+    GetAsyncKeyState, GetLastInputInfo, LASTINPUTINFO, VIRTUAL_KEY, VK_CONTROL, VK_LCONTROL, VK_LMENU, VK_LSHIFT, VK_LWIN, VK_MENU,
     VK_RCONTROL, VK_RMENU, VK_RSHIFT, VK_RWIN, VK_SHIFT,
 };
 
@@ -25,6 +25,16 @@ pub fn is_modifier_key(virtual_key_code: u32) -> bool {
 /// Inside a keyboard hook, this is still the state before the event.
 pub fn is_key_held(virtual_key_code: u32) -> bool {
     unsafe { GetAsyncKeyState(virtual_key_code as i32) < 0 }
+}
+
+/// Of a key or the mouse. Inside a hook, this is still the input before the event.
+pub fn latest_input_time_ms() -> u32 {
+    let mut latest_input = LASTINPUTINFO {
+        cbSize: size_of::<LASTINPUTINFO>() as u32,
+        ..Default::default()
+    };
+    let _ = unsafe { GetLastInputInfo(&mut latest_input) };
+    latest_input.dwTime
 }
 
 pub fn held_modifiers() -> ShortcutModifiers {

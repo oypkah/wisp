@@ -2,8 +2,8 @@
 //!
 //! Protected by two strict guards:
 //! 1. Never runs against terminal/shell windows where `Ctrl+C` sends `SIGINT`.
-//! 2. Never runs unless the OS cursor is currently the text-selection `IDC_IBEAM`
-//!    or the user has asked for the bar with the shortcut. Keys such as `Shift`
+//! 2. Never runs unless the OS cursor was the text-selection `IDC_IBEAM` at the
+//!    start or the end of the gesture, or the user has asked for the bar with the shortcut. Keys such as `Shift`
 //!    with an arrow also select cells and files, which nobody wants copied.
 //!
 //! The previous clipboard contents (text, images, files) are restored afterwards.
@@ -23,9 +23,7 @@ use crate::constants::keyboard_selection_constants::{
 use crate::constants::layout_metrics::{
     CLIPBOARD_COPY_MAX_ATTEMPTS, CLIPBOARD_COPY_POLL_INTERVAL_MS,
 };
-use crate::platform::display_environment::{
-    is_text_ibeam_cursor_active, resolve_copy_shortcut_target_class,
-};
+use crate::platform::display_environment::resolve_copy_shortcut_target_class;
 use crate::platform::late_clipboard_copy::LateClipboardCopy;
 use crate::platform::system_clipboard::{
     ClipboardSnapshot, EditingShortcut, are_interfering_modifiers_pressed,
@@ -71,7 +69,10 @@ impl SelectionReader for ClipboardFallbackReader {
         gesture: SelectionGesture,
     ) -> Option<CapturedSelection> {
         let is_allowed = match gesture {
-            SelectionGesture::Mouse { .. } => is_text_ibeam_cursor_active(),
+            SelectionGesture::Mouse { is_on_text, .. } => {
+                // `Shift` is still held after it has extended the selection.
+                is_on_text && wait_for_released_shortcut()
+            }
             SelectionGesture::Shortcut => wait_for_released_shortcut(),
             SelectionGesture::SelectionKeys => false,
         };
@@ -138,5 +139,10 @@ impl SelectionReader for ClipboardFallbackReader {
 
     fn stop_waiting_for_late_answer(&self) {
         self.finish_late_copy();
+    }
+
+    fn protect_copied_text(&self, text: &str) {
+        let late_copy = self.late_copy.take().map(|late_copy| late_copy.protect_text(text));
+        self.late_copy.replace(late_copy);
     }
 }

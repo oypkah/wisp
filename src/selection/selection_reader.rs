@@ -22,6 +22,8 @@ pub enum SelectionGesture {
         /// Where the mouse button was pressed.
         start_point: PhysicalPoint,
         cursor_point: PhysicalPoint,
+        /// Whether the mouse cursor pointed to text at the start or at the end.
+        is_on_text: bool,
     },
     /// The shortcut asks for text that is already selected.
     Shortcut,
@@ -44,6 +46,9 @@ pub trait SelectionReader: Send {
 
     /// Something else is about to use the clipboard.
     fn stop_waiting_for_late_answer(&self) {}
+
+    /// Wisp has just copied `text` for the user, which a late answer must not replace.
+    fn protect_copied_text(&self, _text: &str) {}
 }
 
 /// Evaluates an ordered chain of [`SelectionReader`] strategies, returning the
@@ -77,6 +82,12 @@ impl SelectionReader for FallbackChainSelectionReader {
     fn stop_waiting_for_late_answer(&self) {
         for reader in &self.readers {
             reader.stop_waiting_for_late_answer();
+        }
+    }
+
+    fn protect_copied_text(&self, text: &str) {
+        for reader in &self.readers {
+            reader.protect_copied_text(text);
         }
     }
 }

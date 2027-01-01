@@ -313,6 +313,12 @@ impl ClipboardSnapshot {
         (!would_lose_everything).then_some(Self { entries })
     }
 
+    pub fn of_text(text: &str) -> Self {
+        Self {
+            entries: vec![(u32::from(CF_UNICODETEXT.0), encode_clipboard_text(text))],
+        }
+    }
+
     pub fn restore(&self) {
         let clipboard_guard =
             ScopedClipboardGuard::try_open_with_attempts(None, CLIPBOARD_RESTORE_MAX_ATTEMPTS);

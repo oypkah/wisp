@@ -1,6 +1,7 @@
 //! Background thread that talks to other applications: it reads selections and
 //! edits them. Requests run one at a time because both share the clipboard.
 
+use std::collections::VecDeque;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{self, Receiver, Sender, TryRecvError};
@@ -12,7 +13,8 @@ use windows::Win32::System::Com::{COINIT_MULTITHREADED, CoInitializeEx, CoUninit
 use windows::Win32::UI::WindowsAndMessaging::{GetForegroundWindow, PostMessageW};
 
 use crate::constants::layout_metrics::{
-    CLICK_CLOCK_STEP_MS, MINIMUM_DRAG_DISTANCE_PHYSICAL_PX, WINDOW_ACTIVATION_MAX_ATTEMPTS,
+    CLICK_CLOCK_STEP_MS, MINIMUM_DRAG_DISTANCE_PHYSICAL_PX, SELECTION_RETRY_DELAYS_MS,
+    SELECTION_SETTLE_DELAY_MS, SELECTION_SETTLE_MAX_ATTEMPTS, WINDOW_ACTIVATION_MAX_ATTEMPTS,
     WINDOW_ACTIVATION_POLL_INTERVAL_MS,
 };
 use crate::constants::window_identifiers::WM_APP_SELECTION_READY;
@@ -31,7 +33,7 @@ use crate::platform::system_clipboard::{
     ClipboardSnapshot, EditingShortcut, send_editing_shortcut, write_clipboard_unicode_text,
 };
 use crate::platform::wake_signal::WakeSignal;
-use crate::selection::selection_reader::{SelectionGesture, SelectionReader};
+use crate::selection::selection_reader::{CapturedSelection, SelectionGesture, SelectionReader};
 use crate::selection::stale_selection_filter::StaleSelectionFilter;
 use crate::selection::ui_automation_reader::UiAutomationSelectionReader;
 
@@ -150,18 +152,28 @@ fn run_worker(
     }
 
     let mut stale_selection_filter = StaleSelectionFilter::default();
+    let mut pending: VecDeque<WorkerRequest> = VecDeque::new();
     while let Some(first_request) =
         wait_for_request(selection_reader, request_receiver, request_signal, is_busy)
     {
-        let mut pending: Vec<WorkerRequest> = vec![first_request];
+        pending.push_back(first_request);
         pending.extend(request_receiver.try_iter());
         discard_superseded_extractions(&mut pending);
 
-        for request in pending {
+        while let Some(request) = pending.pop_front() {
             match request {
                 WorkerRequest::Extract(request) => {
-                    let selection =
-                        extract_selection(selection_reader, &mut stale_selection_filter, &request);
+                    let mut has_newer_request = || {
+                        pending.extend(request_receiver.try_iter());
+                        !pending.is_empty()
+                    };
+                    let selection = extract_selection(
+                        selection_reader,
+                        &mut stale_selection_filter,
+                        &request,
+                        &mut has_newer_request,
+                    );
+                    discard_superseded_extractions(&mut pending);
                     if let Some(selection) = selection
                         && result_sender.send(selection).is_ok()
                     {
@@ -219,7 +231,7 @@ fn wait_for_request(
 }
 
 /// Only the newest gesture matters, but an edit the user clicked must never be dropped.
-fn discard_superseded_extractions(pending: &mut Vec<WorkerRequest>) {
+fn discard_superseded_extractions(pending: &mut VecDeque<WorkerRequest>) {
     let is_extraction = |request: &WorkerRequest| matches!(request, WorkerRequest::Extract(_));
     let newest_extraction = pending.iter().rposition(is_extraction);
     let mut index = 0;
@@ -234,26 +246,39 @@ fn extract_selection(
     selection_reader: &dyn SelectionReader,
     stale_selection_filter: &mut StaleSelectionFilter,
     request: &ExtractionRequest,
+    has_newer_request: &mut dyn FnMut() -> bool,
 ) -> Option<ExtractedSelection> {
     let source_window = HWND(request.source_window_handle as *mut _);
     let target_window_handle = foreground_window_handle();
-    let captured = selection_reader.read_selection(source_window, request.gesture)?;
-    if request.gesture == SelectionGesture::SelectionKeys
-        && !KeyboardSelectionDetector::is_selection_current()
-    {
-        return None;
-    }
-    let anchor_point = match request.gesture {
-        SelectionGesture::Mouse { start_point, cursor_point } => {
+    let (captured, anchor_point) = match request.gesture {
+        SelectionGesture::Mouse { start_point, cursor_point, is_on_text } => {
             let gesture_points = [start_point, cursor_point];
-            if stale_selection_filter.is_stale(target_window_handle, &captured, gesture_points) {
-                return None;
-            }
-            cursor_point
+            let read_new_selection = |can_simulate_copy| {
+                let gesture = SelectionGesture::Mouse {
+                    start_point,
+                    cursor_point,
+                    is_on_text: can_simulate_copy,
+                };
+                selection_reader.read_selection(source_window, gesture).filter(|captured| {
+                    !stale_selection_filter.is_stale(target_window_handle, captured, gesture_points)
+                })
+            };
+            let captured = read_until_new(is_on_text, read_new_selection, || {
+                has_newer_request() || foreground_window_handle() != target_window_handle
+            })?;
+            (captured, cursor_point)
         }
         SelectionGesture::Shortcut | SelectionGesture::SelectionKeys => {
+            let captured = selection_reader.read_selection(source_window, request.gesture)?;
+            if request.gesture == SelectionGesture::SelectionKeys
+                && !KeyboardSelectionDetector::is_selection_current()
+            {
+                return None;
+            }
             stale_selection_filter.remember(target_window_handle, &captured);
-            query_keyboard_anchor(source_window, captured.visible_areas.as_deref())
+            let anchor_point =
+                query_keyboard_anchor(source_window, captured.visible_areas.as_deref());
+            (captured, anchor_point)
         }
     };
 
@@ -268,10 +293,45 @@ fn extract_selection(
     // Here instead of on the UI thread, which could come between a simulated copy
     // and the restored clipboard of the next selection.
     let is_copied = request.copies_text && write_clipboard_unicode_text(context.raw_text());
+    if is_copied {
+        selection_reader.protect_copied_text(context.raw_text());
+    }
     Some(ExtractedSelection {
         context: context.with_copied_state(is_copied),
         target_window_handle,
     })
+}
+
+/// Asks again after a moment if there is no selection or only the previous one, and
+/// then until the selection no longer changes.
+/// Applications are asked to copy only the first time, since those that can do so
+/// carry it out after the selection.
+fn read_until_new(
+    can_simulate_copy: bool,
+    mut read_new_selection: impl FnMut(bool) -> Option<CapturedSelection>,
+    mut is_given_up: impl FnMut() -> bool,
+) -> Option<CapturedSelection> {
+    let mut captured = read_new_selection(can_simulate_copy);
+    for delay_ms in SELECTION_RETRY_DELAYS_MS {
+        if captured.is_some() {
+            break;
+        }
+        thread::sleep(Duration::from_millis(delay_ms));
+        if is_given_up() {
+            return None;
+        }
+        captured = read_new_selection(false);
+    }
+
+    let mut captured = captured?;
+    for _ in 0..SELECTION_SETTLE_MAX_ATTEMPTS {
+        thread::sleep(Duration::from_millis(SELECTION_SETTLE_DELAY_MS));
+        match read_new_selection(false) {
+            Some(newer) if newer.text != captured.text => captured = newer,
+            _ => break,
+        }
+    }
+    Some(captured)
 }
 
 /// Moves the text cursor to the mouse and pastes there. Everywhere except in text
@@ -372,7 +432,7 @@ mod tests {
 
     fn gesture_at(x: i32) -> SelectionGesture {
         let point = PhysicalPoint::new(x, 0);
-        SelectionGesture::Mouse { start_point: point, cursor_point: point }
+        SelectionGesture::Mouse { start_point: point, cursor_point: point, is_on_text: true }
     }
 
     fn extraction(x: i32) -> WorkerRequest {
@@ -385,18 +445,65 @@ mod tests {
 
     #[test]
     fn newer_gestures_replace_older_ones_but_edits_always_run() {
-        let mut pending = vec![
+        let mut pending = VecDeque::from([
             extraction(1),
             WorkerRequest::Edit {
                 edit: SelectionEdit::Cut,
                 target_window_handle: 0,
             },
             extraction(2),
-        ];
+        ]);
         discard_superseded_extractions(&mut pending);
         assert_eq!(pending.len(), 2);
         assert!(matches!(pending[0], WorkerRequest::Edit { .. }));
         assert!(matches!(&pending[1], WorkerRequest::Extract(request) if request.gesture == gesture_at(2)));
+    }
+
+    fn captured(text: &str) -> CapturedSelection {
+        CapturedSelection {
+            text: text.to_string(),
+            editability: SelectionEditability::Unknown,
+            visible_areas: None,
+        }
+    }
+
+    #[test]
+    fn a_selection_that_is_reported_late_is_read_again_without_another_copy() {
+        let mut simulated_copies = Vec::new();
+        let read_new_selection = |can_simulate_copy| {
+            simulated_copies.push(can_simulate_copy);
+            (simulated_copies.len() >= 3).then(|| captured("late"))
+        };
+        let selection = read_until_new(true, read_new_selection, || false);
+        assert_eq!(selection, Some(captured("late")));
+        assert_eq!(simulated_copies, [true, false, false, false]);
+    }
+
+    #[test]
+    fn a_selection_is_read_until_it_is_complete() {
+        let mut answers = ["delta33", "delta3333", "delta3333"].into_iter();
+        let selection = read_until_new(true, |_| answers.next().map(captured), || false);
+        assert_eq!(selection, Some(captured("delta3333")));
+    }
+
+    #[test]
+    fn text_that_only_a_simulated_copy_can_read_is_kept() {
+        let read_new_selection = |can_simulate_copy: bool| {
+            can_simulate_copy.then(|| captured("copied"))
+        };
+        let selection = read_until_new(true, read_new_selection, || false);
+        assert_eq!(selection, Some(captured("copied")));
+    }
+
+    #[test]
+    fn a_newer_request_ends_the_wait_for_a_selection() {
+        let mut attempts = 0;
+        let read_new_selection = |_| {
+            attempts += 1;
+            None
+        };
+        assert_eq!(read_until_new(true, read_new_selection, || true), None);
+        assert_eq!(attempts, 1);
     }
 
     #[test]
